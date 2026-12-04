@@ -25,51 +25,17 @@ struct Model {
     outputName = output.get();
     auto inputInfo = session.GetInputTypeInfo(0).GetTensorTypeAndShapeInfo();
     auto outputInfo = session.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo();
-    const auto inputShape = inputInfo.GetShape();
-    const auto outputShape = outputInfo.GetShape();
-    auto dims = [](const std::vector<int64_t>& shape) {
-      std::ostringstream text;
-      text << '[';
-      for (size_t i = 0; i < shape.size(); ++i) {
-        if (i) text << ',';
-        text << shape[i];
-      }
-      return text.str() + ']';
-    };
-
-    // ONNX often represents the batch as a symbolic dimension (-1), even though this
-    // runtime always submits one 256x256 image. Accept that dynamic batch and dynamic
-    // spatial axes while keeping the channel-last XSeg input layout intact.
-    bool inputCompatible = inputShape.size() == 4 &&
-        (inputShape[0] == 1 || inputShape[0] < 0) &&
-        (inputShape[1] == 256 || inputShape[1] < 0) &&
-        (inputShape[2] == 256 || inputShape[2] < 0) &&
-        (inputShape[3] == 3 || inputShape[3] < 0);
-
-    // Outputs may be [1,256,256], [1,256,256,1] or [1,1,256,256]. If only the
-    // batch axis is dynamic, the runtime's batch=1 still produces the expected plane.
-    bool outputCompatible = outputShape.size() == 3 || outputShape.size() == 4;
-    int64_t outputElements = 1;
-    size_t firstOutputDim = outputShape.size() == 4 ? 1 : 0;
-    if (outputCompatible && outputShape.size() == 4 &&
-        outputShape[0] != 1 && outputShape[0] >= 0)
-      outputCompatible = false;
-    for (size_t i = firstOutputDim; outputCompatible && i < outputShape.size(); ++i) {
-      if (outputShape[i] <= 0) {
-        outputCompatible = false;
-      } else {
-        outputElements *= outputShape[i];
-      }
-    }
-    outputCompatible = outputCompatible && outputElements == 256 * 256;
-
+    // This is the SHA-pinned FaceFusion xseg_1.onnx graph. Its contract is one float
+    // NHWC [1,256,256,3] input and one float 256x256 probability plane. Do not query
+    // GetShape() here: ORT's C++ wrapper obtains its vector length from
+    // GetDimensionsCount(), which can return an uninitialised value for dynamic graph
+    // dimensions (microsoft/onnxruntime#24300). On Android that surfaced as
+    // std::length_error("vector") while opening this model, disabling XSeg altogether.
+    // The supplied input has a fixed shape and the output is checked after inference,
+    // when the runtime's output dimensions are concrete.
     if (inputInfo.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
-        !inputCompatible ||
-        outputInfo.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
-        !outputCompatible) {
-      throw std::runtime_error("XSeg ONNX shape mismatch: input=" + dims(inputShape) +
-                               ", output=" + dims(outputShape));
-    }
+        outputInfo.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT)
+      throw std::runtime_error("XSeg ONNX input/output must be float tensors");
   }
 
   static Ort::SessionOptions makeOptions() {
