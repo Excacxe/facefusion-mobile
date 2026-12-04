@@ -2,7 +2,6 @@ name: Android APK
 
 on:
   push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -38,6 +37,25 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
+
+      # Persist the debug signing identity across builds so downloaded APKs install as
+      # updates. This cache is only used by trusted pushes/manual runs, not pull requests.
+      - name: Restore CI debug signing key
+        id: debug-signing
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/facefusion-mobile-debug.keystore
+          key: facefusion-mobile-debug-keystore-v1
+
+      - name: Create CI debug signing key
+        if: steps.debug-signing.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/facefusion-mobile-debug.keystore" \
+            -storetype JKS -storepass android \
+            -alias facefusion-ci-debug -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=FaceFusion CI Debug,O=FaceFusion,C=US" -noprompt
 
       - name: Install Android SDK packages
         run: >-
@@ -89,7 +107,10 @@ jobs:
 
       - name: Build debug APK
         working-directory: work/android
-        run: ./gradlew --no-daemon :app:assembleDebug
+        run: >-
+          ./gradlew --no-daemon :app:assembleDebug
+          -PciRunNumber="$GITHUB_RUN_NUMBER"
+          -PciDebugKeystore="$RUNNER_TEMP/facefusion-mobile-debug.keystore"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

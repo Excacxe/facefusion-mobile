@@ -50,6 +50,8 @@ val keystoreProps = Properties().apply {
 
 val hasContentGate = file("src/main/java/com/facefusion/mobile/ContentGate.kt").exists()
 val variantTag = if (hasContentGate) "" else "-dev"
+val ciRunNumber = providers.gradleProperty("ciRunNumber").orNull?.toIntOrNull()
+val ciDebugKeystore = providers.gradleProperty("ciDebugKeystore").orNull
 
 // `dev` is a SEPARATE APP, not a differently-signed one.  Android identifies an installed
 // app by its applicationId; a build that keeps this one and changes only the key cannot be
@@ -508,7 +510,9 @@ android {
         // 114 = 0.9.40 as released: the same content as 112, numbered above 113 so it
         // installs over the one phone that had it.
         // 115 = models can download from hf-mirror.com (issue #18).
-        versionCode = 115
+        // CI APKs need a strictly increasing code so Android accepts each one as an
+        // update. Keep local/release builds on the checked-in release sequence.
+        versionCode = ciRunNumber?.let { 1_000_000 + it } ?: 115
         versionName = "0.9.41$variantTag"    // "-dev" == NO content gate
         setProperty("archivesBaseName", "facefusion-mobile-$versionName")
         manifestPlaceholders["appLabel"] = appLabel
@@ -563,6 +567,14 @@ android {
     }
 
     signingConfigs {
+        if (ciDebugKeystore != null) {
+            create("ciDebug") {
+                storeFile = file(ciDebugKeystore)
+                storePassword = "android"
+                keyAlias = "facefusion-ci-debug"
+                keyPassword = "android"
+            }
+        }
         if (keystoreProps.getProperty("storeFile") != null) {
             create("release") {
                 storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
@@ -579,6 +591,8 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-mic-debug"
             manifestPlaceholders["appLabel"] = "$appLabel Debug"
+            if (ciDebugKeystore != null)
+                signingConfig = signingConfigs.getByName("ciDebug")
         }
         release {
             isMinifyEnabled = false
