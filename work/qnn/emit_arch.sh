@@ -130,7 +130,7 @@ PY
 }
 
 if [ "${1:-}" = "all" ]; then
-  GRAPHS="yoloface fan2d arcface hyperswap nsfw"
+  GRAPHS="yoloface fan2d arcface hyperswap nsfw xseg"
   echo "=== QAIRT $QSDK: every graph, every tier ==="
   for t in $TIERS; do
     echo "-- dsp_arch ${t%%:*}, vtcm ${t##*:} MB"
@@ -140,7 +140,7 @@ else
   ARCH=${1:?usage: emit_arch.sh <arch> <vtcm_mb> [graphs...]   |   emit_arch.sh all}
   VTCM=${2:?usage: emit_arch.sh <arch> <vtcm_mb> [graphs...]}
   shift 2
-  GRAPHS=${*:-"yoloface fan2d arcface hyperswap nsfw"}
+  GRAPHS=${*:-"yoloface fan2d arcface hyperswap nsfw xseg"}
   echo "=== QAIRT $QSDK: dsp_arch $ARCH, vtcm ${VTCM} MB ==="
   for g in $GRAPHS; do emit "$g" "$ARCH" "$VTCM"; done
 fi
