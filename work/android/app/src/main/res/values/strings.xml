@@ -328,6 +328,7 @@
     <string name="set_about_version">Version %1$s (build %2$d)</string>
     <string name="set_about_body">This app is an offline port of FaceFusion\'s default face-swap path to the Qualcomm Hexagon NPU. The pipeline, the models, the option names, defaults and ranges are all FaceFusion\'s.</string>
     <string name="set_about_author">Created by Henry Ruhs.</string>
+    <string name="set_export_log">Export log file</string>
     <string name="set_link_project">This project on GitHub</string>
     <string name="set_link_upstream">FaceFusion (original) on GitHub</string>
     <string name="set_link_licence">Upstream licence (OpenRAIL-AS)</string>
@@ -369,6 +370,7 @@
     <!-- ==================================================== status line -->
     <!-- %1$s is a system error, which is not translated -->
     <string name="status_share_failed">Could not share the report: %1$s</string>
+    <string name="status_export_log_failed">Could not export the log file: %1$s</string>
     <string name="status_cancelling">Cancelling…</string>
     <string name="status_cancelled">Cancelled</string>
     <string name="status_loading_models">Loading models…</string>

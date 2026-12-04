@@ -1545,6 +1545,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null)
+            log = RunLogFile.read(this).takeLast(4000)
         BugReport.install(this)
         NativePipe.ensureLoaded()
         // BEFORE the first probe, and that ordering is the whole point: ModelPaths caches
@@ -2125,6 +2127,7 @@ class MainActivity : ComponentActivity() {
                                 onApiToggle = ::toggleApi,
                                 onApiLan = ::setApiLan,
                                 onShareBugReport = { shareBugReport() },
+                                onExportLog = { exportRunLog() },
                                 forcedBackend = forcedBackend,
                                 // null in a QNN-only build, which is what hides the
                                 // control rather than drawing a dead one.
@@ -2331,7 +2334,23 @@ class MainActivity : ComponentActivity() {
         return "%d:%04.1f".format((t / 60).toInt(), t % 60)
     }
 
-    private fun appendLog(line: String) { log = (log + line + "\n").takeLast(4000) }
+    private fun appendLog(line: String) {
+        log = (log + line + "\n").takeLast(4000)
+        RunLogFile.append(this, line)
+    }
+
+    private fun drainNativeXsegLogs() {
+        NativePipe.drainXsegLogs().forEach(::appendLog)
+    }
+
+    private fun exportRunLog() {
+        appendLog("log file export requested")
+        val error = RunLogFile.share(this)
+        if (error != null) {
+            appendLog("log file export failed: $error")
+            status = getString(R.string.status_export_log_failed, error)
+        }
+    }
 
     /**
      * The same start-the-server extra, for an app that is ALREADY running.
@@ -2519,7 +2538,8 @@ class MainActivity : ComponentActivity() {
         // Say so when it does not go. The share used to be fire-and-forget, so a device
         // with nothing that accepts text/plain -- or a report too large for a Binder
         // transaction -- produced a button that did visibly nothing.
-        val err = BugReport.share(this, BugReport.compose(this, log, npuLine, models, status))
+        val fullLog = RunLogFile.read(this).ifBlank { log }
+        val err = BugReport.share(this, BugReport.compose(this, fullLog, npuLine, models, status))
         if (err != null) {
             status = getString(R.string.status_share_failed, err)
             return
@@ -4126,7 +4146,9 @@ class MainActivity : ComponentActivity() {
             val startError = withContext(Dispatchers.Default) {
                 val models = modelDir()
                 val libDir = applicationInfo.nativeLibraryDir
-                if (!NativePipe.init(libDir, libDir, models.absolutePath, opts))
+                val initOk = NativePipe.init(libDir, libDir, models.absolutePath, opts)
+                drainNativeXsegLogs()
+                if (!initOk)
                     return@withContext "init: ${NativePipe.lastError()}"
                 NativePipe.setTrackPeriod(opts.trackPeriod)
                 // EVERY source is registered, in list order, so the native slots stay
@@ -4351,7 +4373,9 @@ class MainActivity : ComponentActivity() {
             val err = withContext(Dispatchers.Default) {
                 val models = modelDir()
                 val libDir = applicationInfo.nativeLibraryDir
-                if (!NativePipe.init(libDir, libDir, models.absolutePath, opts))
+                val initOk = NativePipe.init(libDir, libDir, models.absolutePath, opts)
+                drainNativeXsegLogs()
+                if (!initOk)
                     return@withContext "init: " + NativePipe.lastError()
                 NativePipe.setTrackPeriod(opts.trackPeriod)
                 val prepared = prepareSources()
@@ -4475,6 +4499,7 @@ class MainActivity : ComponentActivity() {
                     status = getString(R.string.status_loading_models)
                     val libDir = applicationInfo.nativeLibraryDir
                     val ok = NativePipe.init(libDir, libDir, models.absolutePath, opts)
+                    drainNativeXsegLogs()
                     noteTierRejection()
                     if (!ok) error("init: ${NativePipe.lastError()}")
                     NativePipe.setSwapEnabled(opts.swapsFace)
@@ -4661,6 +4686,7 @@ class MainActivity : ComponentActivity() {
                     val libDir = applicationInfo.nativeLibraryDir
                     val runOpts = opts.copy(swapEnabled = false)
                     val ok = NativePipe.init(libDir, libDir, models.absolutePath, runOpts)
+                    drainNativeXsegLogs()
                     noteTierRejection()
                     if (!ok) error("init: ${NativePipe.lastError()}")
                     NativePipe.setSwapEnabled(false)
@@ -4830,6 +4856,7 @@ class MainActivity : ComponentActivity() {
                     status = getString(R.string.status_loading_models)
                     val libDir = applicationInfo.nativeLibraryDir
                     val ok = NativePipe.init(libDir, libDir, models.absolutePath, opts)
+                    drainNativeXsegLogs()
                     noteTierRejection()
                     if (!ok) error("init: " + NativePipe.lastError())
                     NativePipe.setSwapEnabled(opts.swapsFace)
@@ -5292,6 +5319,7 @@ class MainActivity : ComponentActivity() {
                 if (backend != ModelPaths.NCNN_TIER)
                     say("fp16: ${NativePipe.probeFp16(libDir, libDir, canaryDir().absolutePath)}")
                 val initOk = NativePipe.init(libDir, libDir, models.absolutePath, opts)
+                drainNativeXsegLogs()
                 noteTierRejection()
                 if (!initOk) {
                     say("INIT FAILED: ${NativePipe.lastError()}"); return@launch

@@ -222,6 +222,7 @@
     <string name="set_about">关于</string>
     <string name="set_about_body">本应用是 FaceFusion 默认换脸流程在高通 Hexagon NPU 上的离线移植版。处理流程、模型，以及各选项的名称、默认值和取值范围都来自 FaceFusion。</string>
     <string name="set_about_author">由 Henry Ruhs 创建。</string>
+    <string name="set_export_log">导出日志文件</string>
     <string name="set_link_project">本项目的 GitHub 页面</string>
     <string name="set_link_upstream">FaceFusion（原项目）的 GitHub 页面</string>
     <string name="set_link_licence">上游许可证（OpenRAIL-AS）</string>
@@ -255,6 +256,7 @@
     <string name="set_bug_report_button">分享错误报告</string>
 
     <string name="status_share_failed">无法分享报告：%1$s</string>
+    <string name="status_export_log_failed">无法导出日志文件：%1$s</string>
     <string name="status_cancelling">正在取消…</string>
     <string name="status_cancelled">已取消</string>
     <string name="status_loading_models">正在加载模型…</string>

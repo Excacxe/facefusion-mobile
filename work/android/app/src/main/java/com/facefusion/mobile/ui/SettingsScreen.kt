@@ -154,6 +154,8 @@ fun SettingsScreen(
     onApiLan: (Boolean) -> Unit,
     /** Assemble the report and hand it to a share target. */
     onShareBugReport: () -> Unit,
+    /** Export the persistent app log as a text file. */
+    onExportLog: () -> Unit,
     /** "" | "qnn" | "ncnn" -- which runtime the user has pinned, "" being automatic. */
     forcedBackend: String = "",
     /**
@@ -763,6 +765,9 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                OutlinedButton(onExportLog, Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.set_export_log))
+                }
                 OutlinedButton(
                     { uris.openUri("https://github.com/AbrahamPaulJ/facefusion-mobile") },
                     Modifier.fillMaxWidth(),

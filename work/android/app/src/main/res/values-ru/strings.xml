@@ -228,6 +228,7 @@
     <string name="set_about">О приложении</string>
     <string name="set_about_body">Это приложение: офлайн-порт стандартного пути замены лиц FaceFusion на Qualcomm Hexagon NPU. Конвейер, модели, названия параметров, значения по умолчанию и диапазоны: всё из FaceFusion.</string>
     <string name="set_about_author">Создано Henry Ruhs.</string>
+    <string name="set_export_log">Экспортировать файл журнала</string>
     <string name="set_link_project">Этот проект на GitHub</string>
     <string name="set_link_upstream">FaceFusion (оригинал) на GitHub</string>
     <string name="set_link_licence">Лицензия оригинала (OpenRAIL-AS)</string>
@@ -260,6 +261,7 @@
     <string name="set_bug_report_body">Отправляет версию приложения, ваше устройство, список установленных моделей и журнал запуска. Ни фото, ни видео; и ничего никуда не отправляется, пока вы не выберете приложение для отправки.</string>
     <string name="set_bug_report_button">Отправить отчёт об ошибке</string>
     <string name="status_share_failed">Не удалось отправить отчёт: %1$s</string>
+    <string name="status_export_log_failed">Не удалось экспортировать файл журнала: %1$s</string>
 
     <string name="status_cancelling">Отмена…</string>
     <string name="status_cancelled">Отменено</string>
