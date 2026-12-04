@@ -84,6 +84,7 @@ object ModelDownload {
      * update, which a change to the check needs anyway.
      */
     private val PINNED = mapOf(
+        "xseg_1.onnx" to "c4d1498b8a03b5fe2a3a5d2ef2a0402ab03bd51edaf5b2d8d5fb764702a97dd3",
         "nsfwq_v68.bin" to "27884c9d1835ac45a596650dcdcabf4027475c931f4f9f22037ea5c761f0c629",
         "nsfwq2_v68.bin" to "37b58374e66ceb2b8c84621f9ae52d4d9d03a42848e0bcbe91fd10dc3729b3b1",
         "nsfwq_v73.bin" to "f85590597217088875a39fffd43ddb2b61594528656c1f976e380d56d7b1e930",
@@ -106,7 +107,16 @@ object ModelDownload {
      * without the device layout following it.
      */
     data class Entry(val name: String, val bytes: Long, val sha256: String,
-                     val remote: String = name)
+                     val remote: String = name, val url: String? = null)
+
+    /** FaceFusion's pinned XSeg graph; fetched directly, never accepted from a mutable manifest. */
+    private val XSEG = Entry(
+        name = "xseg_1.onnx",
+        bytes = 70324286L,
+        sha256 = PINNED.getValue("xseg_1.onnx"),
+        url = "https://huggingface.co/facefusion/models-3.1.0/resolve/" +
+              "e2868ea5014dcfde10bd0e3a7146aae80e11eca6/xseg_1.onnx",
+    )
 
     /** What the UI draws. Compose observes this object directly. */
     var running by mutableStateOf(false); private set
@@ -159,7 +169,7 @@ object ModelDownload {
             ?: error("no models published for any of " + want.joinToString(", "))
         val arr = (tiers.optJSONObject(tier) ?: root.getJSONObject(legacyKey(tier)))
             .getJSONArray("files")
-        return tier to (0 until arr.length()).map {
+        val entries = (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
             val remote = o.getString("name")
             // The LOCAL name is the basename. A hosted `ncnn/yoloface_8n_b1.ncnn.param`
@@ -167,7 +177,11 @@ object ModelDownload {
             // is where ffnn_ncnn.cpp looks for it.
             Entry(remote.substringAfterLast('/'), o.getLong("bytes"), o.getString("sha256"),
                   remote)
-        }
+        }.filterNot { it.name == XSEG.name }
+        // XSeg is served by FaceFusion's immutable model revision. Pin its URL, exact size
+        // and SHA here so it remains downloadable even before this app's model manifest is
+        // updated to include the optional graph.
+        return tier to (entries + XSEG)
     }
 
     /**
@@ -333,7 +347,7 @@ object ModelDownload {
                 return verifyAndCommit(part, dest, e)
             }
 
-            conn = (URL(base + e.remote).openConnection() as HttpURLConnection).apply {
+            conn = (URL(e.url ?: (base + e.remote)).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 30_000
                 readTimeout = 60_000
                 if (from > 0) setRequestProperty("Range", "bytes=$from-")
@@ -396,7 +410,7 @@ object ModelDownload {
             part.delete()
             return "${e.name}: checksum mismatch"
         }
-        if (e.name.startsWith("nsfw") && !got.equals(PINNED[e.name], ignoreCase = true)) {
+        if (PINNED[e.name]?.let { !got.equals(it, ignoreCase = true) } == true) {
             part.delete()
             return "${e.name}: not a file this app accepts"
         }

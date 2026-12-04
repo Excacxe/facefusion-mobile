@@ -2,6 +2,7 @@
 
 #include "ffaudio.h"
 #include "ffportrait.h"
+#include "ffort.h"
 
 #include <algorithm>
 #include <array>
@@ -52,8 +53,10 @@ double nowMs() {
 struct Nets {
   ffnn::Handle det = nullptr, fan = nullptr, fan685 = nullptr, arc = nullptr, swap = nullptr;
   // Optional visible-face/occlusion mask (FaceFusion XSeg). Its absence must not prevent
-  // the ordinary box-mask swap from starting.
+  // the ordinary box-mask swap from starting. Prefer an installed QNN context; ONNX Runtime
+  // is the portable CPU path when no context is available.
   ffnn::Handle xseg = nullptr;
+  ffort::Handle xsegOrt = nullptr;
   ffnn::Handle lip = nullptr;   // the lip syncer, optional exactly like the enhancer
   // WHICH lip syncer. The two are not variants of one graph -- they take different crops
   // at different sizes and a different number of inputs -- so syncLip branches on this
@@ -164,25 +167,26 @@ ffcv::MatF resizeMaskLinear(const ffcv::MatF& src, int dw, int dh) {
 // XSeg receives FaceFusion's 256x256 BGR crop as NHWC float [0,1] and returns one
 // visible-face probability plane. Intersecting it with the existing box alpha means
 // pixels marked occluded stay byte-for-byte from the original frame during pasteBack.
-bool createXsegMask(ffnn::Handle h, const ffcv::Image& crop, const ffcv::MatF& boxMask,
-                    ffcv::MatF* outMask) {
+bool createXsegInput(const ffcv::Image& crop, std::vector<float>* input) {
   constexpr int S = 256;
   ffcv::Image small = ffcv::resizeLinear(crop, S, S);
-  std::vector<float> input((size_t)S * S * 3);
+  input->resize((size_t)S * S * 3);
   for (int y = 0; y < S; ++y) {
     const uint8_t* row = small.row(y);
     for (int x = 0; x < S; ++x)
       for (int c = 0; c < 3; ++c)
-        input[((size_t)y * S + x) * 3 + c] = row[x * 3 + c] / 255.0f;
+        (*input)[((size_t)y * S + x) * 3 + c] = row[x * 3 + c] / 255.0f;
   }
-  std::vector<std::vector<float>> outputs;
-  if (!ffnn::execute(h, {"input"}, {input.data()}, outputs) || outputs.empty() ||
-      outputs[0].size() != (size_t)S * S)
-    return false;
+  return true;
+}
 
+bool finishXsegMask(const std::vector<float>& probabilities, const ffcv::MatF& boxMask,
+                    ffcv::MatF* outMask) {
+  constexpr int S = 256;
+  if (probabilities.size() != (size_t)S * S) return false;
   ffcv::MatF visible(S, S);
   for (size_t i = 0; i < visible.data.size(); ++i) {
-    const float v = outputs[0][i];
+    const float v = probabilities[i];
     if (!std::isfinite(v)) return false;
     visible.data[i] = std::max(0.0f, std::min(v, 1.0f));
   }
@@ -198,6 +202,26 @@ bool createXsegMask(ffnn::Handle h, const ffcv::Image& crop, const ffcv::MatF& b
   for (size_t i = 0; i < outMask->data.size(); ++i)
     outMask->data[i] = std::min(outMask->data[i], visible.data[i]);
   return true;
+}
+
+bool createXsegMask(ffnn::Handle h, const ffcv::Image& crop, const ffcv::MatF& boxMask,
+                    ffcv::MatF* outMask) {
+  std::vector<float> input;
+  if (!createXsegInput(crop, &input)) return false;
+  std::vector<std::vector<float>> outputs;
+  if (!ffnn::execute(h, {"input"}, {input.data()}, outputs) || outputs.empty() ||
+      outputs[0].size() != 256u * 256u)
+    return false;
+  return finishXsegMask(outputs[0], boxMask, outMask);
+}
+
+bool createXsegMask(ffort::Handle h, const ffcv::Image& crop, const ffcv::MatF& boxMask,
+                    ffcv::MatF* outMask) {
+  std::vector<float> input(256u * 256u * 3u);
+  if (!createXsegInput(crop, &input)) return false;
+  std::vector<float> output(256u * 256u);
+  return ffort::execute(h, input.data(), input.size(), output.data(), output.size()) &&
+         finishXsegMask(output, boxMask, outMask);
 }
 
 bool xsegIoMatches(ffnn::Handle h) {
@@ -229,6 +253,7 @@ static constexpr int kNoSource = -1;
 
 struct Pipeline::Impl {
   Nets n;
+  std::string modelDir;
   AudioState audio;
   Config cfg;
   // The face editor's CPU half: its three keypoint MLPs, and the 29 MB hourglass input,
@@ -415,6 +440,7 @@ Pipeline::~Pipeline() {
                    p_->n.lip, p_->n.nsfw,
                    p_->n.enh})
       if (h) ffnn::release(h);
+    if (p_->n.xsegOrt) ffort::release(p_->n.xsegOrt);
   }
 }
 
@@ -423,6 +449,7 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
                     const Config& cfg) {
   p_.reset(new Impl());
   p_->cfg = cfg;
+  p_->modelDir = modelDir;
 
   // Which RUNTIME, before which model. Auto because the HTP cannot be probed before QNN is
   // started -- asking first and choosing after reports no-NPU on every device.
@@ -505,9 +532,9 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
     p_->n.swap = open(swapperName.c_str());   if (!p_->n.swap) return false;
     p_->n.fan685 = open("fan685");   // optional; absent -> geometric fallback
 
-    // Visible-face segmentation. Optional for backwards-compatible installs: when the
-    // QNN context is present, swapAll intersects its visible-face matte with the box
-    // mask; otherwise the existing box mask remains the exact fallback.
+    // Visible-face segmentation. Optional for backwards-compatible installs: prefer a
+    // validated QNN context; otherwise open the pinned ONNX graph through the isolated ORT
+    // CPU path. If neither is usable, swapAll retains the existing box mask.
     p_->n.xseg = ffnn::open("xseg");
 
     // The face enhancer. Optional in the strongest sense: a separate download, most
@@ -611,9 +638,9 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
       return false;
     }
 
-    // XSeg is optional and should never reject an otherwise usable tier. Its context is
-    // nevertheless exercised here; a stale/incompatible optional artifact is discarded
-    // and the swap path falls back to the ordinary box mask.
+    // XSeg is optional and should never reject an otherwise usable tier. Exercise a QNN
+    // context if present; a stale/incompatible artifact is discarded and the ONNX CPU
+    // session becomes the fallback.
     if (p_->n.xseg) {
       std::string why;
       if (!probeExecutes(p_->n.xseg, &why) || !xsegIoMatches(p_->n.xseg)) {
@@ -622,6 +649,11 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
         p_->n.xseg = nullptr;
         LOGW("optional xseg context did not execute on %s: %s", tier_.c_str(), why.c_str());
       }
+    }
+    if (!p_->n.xseg) {
+      p_->n.xsegOrt = ffort::open(modelDir + "/xseg_1.onnx");
+      if (!p_->n.xsegOrt && ffort::lastError()[0] != '\0')
+        LOGW("optional XSeg ONNX session unavailable: %s", ffort::lastError());
     }
 
     // The face editor proves itself SEPARATELY, and a failure drops the editor rather
@@ -2111,12 +2143,21 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
     // existing box mask so a missing/unsupported artifact cannot break swapping.
     ffcv::MatF occlusionAwareMask;
     const ffcv::MatF* faceMask = &boxMask;
-    if (p_->n.xseg) {
+    if (p_->n.xseg || p_->n.xsegOrt) {
       const double tx = nowMs();
-      if (createXsegMask(p_->n.xseg, crop, boxMask, &occlusionAwareMask)) {
+      bool masked = p_->n.xseg &&
+                    createXsegMask(p_->n.xseg, crop, boxMask, &occlusionAwareMask);
+      // If the QNN context refuses an inference at runtime, open the pinned ONNX model once
+      // and use its CPU session for this and subsequent frames.
+      if (!masked && !p_->n.xsegOrt)
+        p_->n.xsegOrt = ffort::open(p_->modelDir + "/xseg_1.onnx");
+      if (!masked && p_->n.xsegOrt)
+        masked = createXsegMask(p_->n.xsegOrt, crop, boxMask, &occlusionAwareMask);
+      if (masked) {
         faceMask = &occlusionAwareMask;
       } else if (!p_->xsegWarned) {
-        LOGW("optional xseg inference failed; using the box mask for this face");
+        LOGW("optional xseg inference failed; using the box mask (QNN: %s; ORT: %s)",
+             ffnn::lastError(), ffort::lastError());
         p_->xsegWarned = true;
       }
       msGeom += nowMs() - tx;

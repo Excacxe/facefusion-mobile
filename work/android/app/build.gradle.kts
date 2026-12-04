@@ -1,9 +1,28 @@
 import java.util.Properties
+import org.gradle.api.tasks.Copy
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// The native XSeg stage uses ORT's C++ API. Extract the matching headers and arm64
+// runtime from the Android AAR before CMake configures libffnative.
+val ortNativeAar = configurations.create("ortNativeAar") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+val ortNativeRoot = layout.buildDirectory.dir("onnxruntime-android").get().asFile
+val extractOrtNative by tasks.registering(Copy::class) {
+    from({ zipTree(ortNativeAar.singleFile) }) {
+        include("headers/**", "jni/arm64-v8a/libonnxruntime.so")
+    }
+    into(ortNativeRoot)
+}
+tasks.configureEach {
+    if (name.startsWith("configureCMake") || name.startsWith("buildCMake"))
+        dependsOn(extractOrtNative)
 }
 
 // Which line this build came from.  The content gate is a BRANCH difference -- `dev` has
@@ -497,6 +516,7 @@ android {
         if (prebuiltNativeDir == null) externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_STL=c++_shared")
+                arguments += listOf("-DORT_ANDROID_ROOT=" + ortNativeRoot.invariantSeparatorsPath)
                 if (hasNcnn) {
                     // invariantSeparatorsPath, not absolutePath: CMake reads a Windows
                     // backslash as an escape, so the path arrives mangled and then simply
@@ -578,6 +598,8 @@ android {
 }
 
 dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    add(ortNativeAar.name, "com.microsoft.onnxruntime:onnxruntime-android:1.22.0@aar")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.activity:activity-compose:1.9.3")

@@ -248,7 +248,11 @@ object ModelPaths {
      * model, no tier, named after the ONNX graph rather than the role.
      */
     fun filesFor(tier: String, name: String): List<String> =
-        if (tier == NCNN_TIER) {
+        if (name == "xseg") {
+            // The portable XSeg ONNX graph is shared by QNN and ncnn installs. Native
+            // execution uses ONNX Runtime's CPU provider when no QNN context is present.
+            listOf("xseg_1.onnx")
+        } else if (tier == NCNN_TIER) {
             val stem = NCNN_STEMS[name] ?: return emptyList()
             listOf("$stem.ncnn.param", "$stem.ncnn.bin")
         } else if (name == LIVEPORTRAIT) {
@@ -286,9 +290,8 @@ object ModelPaths {
         "nsfwq2" to "nsfw_2_sim",
     )
 
-    // XSeg is currently QNN-only. QNN resolves its contexts by logical model name and
-    // tier (xseg_<tier>.bin); no NCNN-converted pair is published, so filesFor("ncnn",
-    // "xseg") intentionally stays empty until a matching NCNN graph exists.
+    // XSeg uses the same pinned ONNX file on every runtime. ffpipe prefers a compatible
+    // QNN context when one is installed, then uses the isolated ONNX Runtime CPU session.
 
     /** Every QNN arch tier the app knows how to name. Not what this chip can LOAD. */
     val QNN_TIERS = listOf("v81s97", "v81", "v79", "v73", "v68")

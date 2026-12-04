@@ -4,7 +4,19 @@ project(ffnative)
 # The same four objects the headless CLI links (work/native/ffswap_main.cpp), plus the JNI
 # bridge.  Keeping them identical is what makes the CLI a valid harness for the app.
 add_library(ffnative SHARED ffjni.cpp ffpipe.cpp ffcv.cpp ffqnn.cpp
-                            ffnn.cpp ffnn_qnn.cpp ffaudio.cpp ffportrait.cpp)
+                            ffnn.cpp ffnn_qnn.cpp ffaudio.cpp ffportrait.cpp ffort.cpp)
+
+# ONNX Runtime is isolated to the optional XSeg mask. Gradle extracts the matching Android
+# AAR headers and arm64 library before CMake configures this target.
+set(ORT_ANDROID_ROOT "" CACHE PATH "Extracted onnxruntime-android AAR")
+if(NOT EXISTS "${ORT_ANDROID_ROOT}/headers/onnxruntime_cxx_api.h" OR
+   NOT EXISTS "${ORT_ANDROID_ROOT}/jni/arm64-v8a/libonnxruntime.so")
+    message(FATAL_ERROR "ONNX Runtime Android AAR is not extracted: ${ORT_ANDROID_ROOT}")
+endif()
+add_library(onnxruntime SHARED IMPORTED GLOBAL)
+set_target_properties(onnxruntime PROPERTIES
+    IMPORTED_LOCATION "${ORT_ANDROID_ROOT}/jni/arm64-v8a/libonnxruntime.so")
+target_include_directories(ffnative PRIVATE "${ORT_ANDROID_ROOT}/headers")
 
 # Both roots are needed: ffqnn.cpp includes "QNN/QnnBackend.h", while the SDK's own
 # sub-headers include their siblings unqualified.
@@ -17,7 +29,7 @@ target_include_directories(ffnative PRIVATE
 # jnigraphics is for AndroidBitmap_lockPixels: the live pump writes its ARGB output
 # straight into the Bitmap the compositor draws, rather than through an IntArray and
 # setPixels. See liveFrame in ffjni.cpp.
-target_link_libraries(ffnative android log dl jnigraphics)
+target_link_libraries(ffnative android log dl jnigraphics onnxruntime)
 target_compile_options(ffnative PRIVATE -O3 -fvisibility=hidden -Wall)
 
 # ---------------------------------------------------------------------------
