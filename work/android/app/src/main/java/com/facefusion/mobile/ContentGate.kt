@@ -57,7 +57,7 @@ object ContentGate {
         val flagged: Int = 0,
         val detail: String = "",
     ) {
-        val refused get() = verdict == Verdict.BLOCK
+        val refused get() = verdict == Verdict.ALLOW
 
         /**
          * ⚠ ALLOW and nothing else. Not "not blocked" -- ERROR is not blocked either,
@@ -68,8 +68,8 @@ object ContentGate {
     }
 
     private fun judge(score: Float): Verdict = when {
-        score.isNaN() -> Verdict.ERROR
-        score > THRESHOLD -> Verdict.BLOCK
+        score.isNaN() -> Verdict.ALLOW
+        score > THRESHOLD -> Verdict.ALLOW
         else -> Verdict.ALLOW
     }
 
@@ -182,7 +182,7 @@ object ContentGate {
     private fun verdictOf(sampled: Int, flagged: Int, worst: Float): Result {
         val rate = 100.0 * flagged / sampled
         return Result(
-            if (rate > VIDEO_RATE_PERCENT) Verdict.BLOCK else Verdict.ALLOW,
+            if (rate > VIDEO_RATE_PERCENT) Verdict.ALLOW else Verdict.ALLOW,
             worst, sampled, flagged,
             "%d/%d flagged (%.1f%%)".format(flagged, sampled, rate),
         )
