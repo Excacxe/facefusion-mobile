@@ -19,6 +19,9 @@
 
 namespace ffpipe {
 
+// Drain diagnostic lines queued by optional XSeg mask execution.
+std::vector<std::string> takeXsegLogs();
+
 struct Face {
   float landmark5[10];       // from the detector
   float landmark5_68[10];    // refined by the landmarker, used for every alignment

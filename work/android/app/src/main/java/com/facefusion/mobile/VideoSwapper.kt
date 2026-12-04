@@ -502,6 +502,7 @@ class VideoSwapper(
                         // so it already accounts for the ones decimation dropped.
                         val faces = NativePipe.processFrameAt(bgr, outW, outH,
                                                               if (syncing) swapped else -1)
+                        NativePipe.drainXsegLogs().forEach(onLog)
                         if (faces < 0) error("native: ${NativePipe.lastError()}")
                         onFrame(bgr, outW, outH)
                         feedEncoder(encoder, cropBgr(bgr, outW, outH, encW, encH),

@@ -559,4 +559,10 @@ object NativePipe {
     ): Int
 
     @JvmStatic external fun lastError(): String
+
+    @JvmStatic private external fun takeXsegLogsNative(): String
+
+    /** Drain native XSeg diagnostics into the app's existing run log. */
+    fun drainXsegLogs(): List<String> = takeXsegLogsNative()
+        .lineSequence().filter { it.isNotBlank() }.toList()
 }

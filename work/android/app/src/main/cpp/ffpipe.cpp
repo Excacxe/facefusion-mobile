@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <mutex>
 
 #include "ffnn.h"
@@ -18,23 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstdarg>
-#ifdef __ANDROID__
-#include <android/log.h>
-#endif
 static bool ffdebug() { static bool v = getenv("FFDEBUG") != nullptr; return v; }
-
-static void xsegLog(const char* fmt, ...) {
-  va_list args;
-  va_start(args, fmt);
-#ifdef __ANDROID__
-  __android_log_vprint(ANDROID_LOG_INFO, "FaceFusion-XSeg", fmt, args);
-#else
-  fprintf(stderr, "[FaceFusion-XSeg] ");
-  vfprintf(stderr, fmt, args);
-  fputc('\n', stderr);
-#endif
-  va_end(args);
-}
 
 // FFNOMASKCACHE=1 forces the box-mask memo to miss on every frame, so ONE binary can
 // measure cached against uncached by alternating runs inside a single thermal session --
@@ -58,6 +43,25 @@ static const float kTrackMinScore = 0.85f;
 
 namespace ffpipe {
 namespace {
+
+std::mutex xsegLogMutex;
+std::deque<std::string> xsegLogQueue;
+
+void xsegLog(const char* fmt, ...) {
+  char line[1024];
+  va_list args;
+  va_start(args, fmt);
+  vsnprintf(line, sizeof(line), fmt, args);
+  va_end(args);
+  {
+    std::lock_guard<std::mutex> lock(xsegLogMutex);
+    if (xsegLogQueue.size() == 128) xsegLogQueue.pop_front();
+    xsegLogQueue.emplace_back(line);
+  }
+#ifndef __ANDROID__
+  fprintf(stderr, "[FaceFusion-XSeg] %s\n", line);
+#endif
+}
 
 double nowMs() {
   using namespace std::chrono;
@@ -257,6 +261,14 @@ bool xsegIoMatches(ffnn::Handle h) {
 }
 
 }  // namespace
+
+std::vector<std::string> takeXsegLogs() {
+  std::vector<std::string> lines;
+  std::lock_guard<std::mutex> lock(xsegLogMutex);
+  lines.assign(xsegLogQueue.begin(), xsegLogQueue.end());
+  xsegLogQueue.clear();
+  return lines;
+}
 
 /**
  * "This face keeps its own." Not a slot index and never indexes anything -- every reader

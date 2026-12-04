@@ -153,6 +153,17 @@ Java_com_facefusion_mobile_NativePipe_lastError(JNIEnv* env, jclass) {
   return env->NewStringUTF(g_err.c_str());
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_facefusion_mobile_NativePipe_takeXsegLogsNative(JNIEnv* env, jclass) {
+  const std::vector<std::string> lines = ffpipe::takeXsegLogs();
+  std::string joined;
+  for (const std::string& line : lines) {
+    if (!joined.empty()) joined.push_back('\n');
+    joined += line;
+  }
+  return env->NewStringUTF(joined.c_str());
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_facefusion_mobile_NativePipe_initEx(JNIEnv* env, jclass, jstring jLib, jstring jSkel,
                                              jstring jModels, jstring jSwapper,
