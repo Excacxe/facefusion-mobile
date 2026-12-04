@@ -111,7 +111,9 @@ val qnnStage by tasks.registering {
 }
 
 tasks.named("preBuild") {
-    dependsOn(qnnStage)
+    // A CI Kotlin/UI build can use the matching native libraries extracted from the
+    // documented upstream APK (prebuiltNativeDir). It does not need the private QAIRT SDK.
+    if (providers.gradleProperty("prebuiltNativeDir").orNull == null) dependsOn(qnnStage)
 }
 
 // Optional matching native binaries for Kotlin/UI-only builds without the Qualcomm SDK.
