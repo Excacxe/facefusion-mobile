@@ -74,11 +74,11 @@ struct Model {
 
   static Ort::SessionOptions makeOptions() {
     Ort::SessionOptions opts;
-    // This is an optional CPU fallback on top of the swapper's already resident model
-    // set. Full graph optimization and multiple worker threads can duplicate enough of
-    // XSeg's 70 MB weights/intermediates to exhaust memory on phones. Keep the session
-    // lightweight; the mask is more useful than aggressive CPU optimization here.
-    opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_BASIC);
+    // This optional CPU fallback is opened on top of the swapper's resident model set.
+    // Even BASIC graph optimization can allocate large temporary vectors for this graph
+    // on some Android builds ("std::length_error: vector"). Do no graph rewrites here;
+    // inference may be slower, but avoids that startup allocation spike.
+    opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_DISABLE_ALL);
     opts.SetIntraOpNumThreads(1);
     opts.SetInterOpNumThreads(1);
     opts.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
@@ -116,7 +116,7 @@ Handle open(const std::string& modelPath) {
   } catch (const std::bad_alloc&) {
     g_error = "not enough memory to open the optional XSeg ONNX CPU session";
   } catch (const std::length_error& e) {
-    g_error = std::string("XSeg ONNX allocation failed: ") + e.what();
+    g_error = std::string("XSeg ONNX session could not allocate a model vector: ") + e.what();
   } catch (const std::exception& e) {
     g_error = e.what();
   }
