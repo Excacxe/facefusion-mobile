@@ -74,9 +74,16 @@ struct Model {
 
   static Ort::SessionOptions makeOptions() {
     Ort::SessionOptions opts;
-    opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    opts.SetIntraOpNumThreads(2);
+    // This is an optional CPU fallback on top of the swapper's already resident model
+    // set. Full graph optimization and multiple worker threads can duplicate enough of
+    // XSeg's 70 MB weights/intermediates to exhaust memory on phones. Keep the session
+    // lightweight; the mask is more useful than aggressive CPU optimization here.
+    opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_BASIC);
+    opts.SetIntraOpNumThreads(1);
     opts.SetInterOpNumThreads(1);
+    opts.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
+    opts.DisableCpuMemArena();
+    opts.DisableMemPattern();
     return opts;
   }
 
@@ -106,6 +113,10 @@ Handle open(const std::string& modelPath) {
     return new Model(modelPath);
   } catch (const Ort::Exception& e) {
     g_error = e.what();
+  } catch (const std::bad_alloc&) {
+    g_error = "not enough memory to open the optional XSeg ONNX CPU session";
+  } catch (const std::length_error& e) {
+    g_error = std::string("XSeg ONNX allocation failed: ") + e.what();
   } catch (const std::exception& e) {
     g_error = e.what();
   }
