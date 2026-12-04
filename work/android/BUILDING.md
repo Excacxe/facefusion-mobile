@@ -18,10 +18,11 @@ matching `libQnn*.so` runtime libraries. Use trusted binaries matching the nativ
 sources and `NativePipe.kt`; rebuild native code when either changes. Do not copy
 AndroidX JNI libraries there: Gradle supplies them through the app dependencies.
 
-For this microphone test build, native libraries come from the upstream signed
-`facefusion-mobile-0.9.0-release.apk` (GitHub release `v0.9.0`). Its native sources
-match this fork except for comments, and `NativePipe.kt` matches exactly.
-The microphone changes are compiled from this checkout's Kotlin sources.
+For Kotlin/UI-only builds, use native libraries from the upstream signed
+`facefusion-mobile-0.9.41-release.apk` (GitHub release `v0.9.41`, source commit
+`afe1467`). That release is the native-code baseline for this checkout. Do not use the
+older v0.9.0 APK: its JNI surface does not match the current Kotlin sources and can crash
+the app during startup.
 
 The debug app has application ID `com.facefusion.mobile.debug`, label
 `FaceFusion Debug` and version suffix `-mic-debug`, so it installs alongside the
