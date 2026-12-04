@@ -11,6 +11,8 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <ctime>
+#include <sys/stat.h>
 
 #include "ffnn.h"
 
@@ -46,6 +48,7 @@ namespace {
 
 std::mutex xsegLogMutex;
 std::deque<std::string> xsegLogQueue;
+std::string xsegLogPath;
 
 void xsegLog(const char* fmt, ...) {
   char line[1024];
@@ -57,6 +60,44 @@ void xsegLog(const char* fmt, ...) {
     std::lock_guard<std::mutex> lock(xsegLogMutex);
     if (xsegLogQueue.size() == 128) xsegLogQueue.pop_front();
     xsegLogQueue.emplace_back(line);
+    if (!xsegLogPath.empty()) {
+      // Bound native-only logging too; XSeg emits once per 30 masks, but a long session
+      // can otherwise grow the exported file indefinitely without Kotlin log traffic.
+      struct stat st{};
+      if (stat(xsegLogPath.c_str(), &st) == 0 && st.st_size > 2 * 1024 * 1024) {
+        FILE* in = fopen(xsegLogPath.c_str(), "rb");
+        if (in) {
+          const long start = st.st_size - 1024 * 1024;
+          std::vector<char> tail(static_cast<size_t>(st.st_size - start));
+          if (fseek(in, start, SEEK_SET) == 0) {
+            const size_t count = fread(tail.data(), 1, tail.size(), in);
+            fclose(in);
+            FILE* trimmed = fopen(xsegLogPath.c_str(), "wb");
+            if (trimmed) {
+              static const char marker[] = "[older log entries trimmed by native logger]\n";
+              fwrite(marker, 1, sizeof(marker) - 1, trimmed);
+              fwrite(tail.data(), 1, count, trimmed);
+              fclose(trimmed);
+            }
+          } else fclose(in);
+        }
+      }
+      FILE* out = fopen(xsegLogPath.c_str(), "ab");
+      if (out) {
+        const auto now = std::chrono::system_clock::now();
+        const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
+        std::tm local{};
+        localtime_r(&seconds, &local);
+        char stamp[32];
+        strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &local);
+        const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(
+            now.time_since_epoch()).count() % 1000;
+        fprintf(out, "%s.%03lld  [native XSeg] %s\n", stamp,
+                static_cast<long long>(millis), line);
+        fflush(out);
+        fclose(out);
+      }
+    }
   }
 #ifndef __ANDROID__
   fprintf(stderr, "[FaceFusion-XSeg] %s\n", line);
@@ -268,6 +309,11 @@ std::vector<std::string> takeXsegLogs() {
   lines.assign(xsegLogQueue.begin(), xsegLogQueue.end());
   xsegLogQueue.clear();
   return lines;
+}
+
+void setXsegLogFile(const std::string& path) {
+  std::lock_guard<std::mutex> lock(xsegLogMutex);
+  xsegLogPath = path;
 }
 
 /**
@@ -571,7 +617,15 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
     // Visible-face segmentation. Optional for backwards-compatible installs: prefer a
     // validated QNN context; otherwise open the pinned ONNX graph through the isolated ORT
     // CPU path. If neither is usable, swapAll retains the existing box mask.
+    const std::string xsegModelPath = modelDir + "/xseg_1.onnx";
+    xsegLog("init: tier=%s, opening optional QNN context", tier_.c_str());
+    struct stat xsegModelStat{};
+    if (stat(xsegModelPath.c_str(), &xsegModelStat) == 0)
+      xsegLog("ONNX model: present, %lld bytes", static_cast<long long>(xsegModelStat.st_size));
+    else
+      xsegLog("ONNX model: missing at %s", xsegModelPath.c_str());
     p_->n.xseg = ffnn::open("xseg");
+    xsegLog("init: QNN context %s", p_->n.xseg ? "opened" : "not found or unavailable");
 
     // The face enhancer. Optional in the strongest sense: a separate download, most
     // installs will not have it, and a missing file must never be an init failure.
@@ -688,7 +742,8 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
     }
     if (!p_->n.xseg) {
       p_->xsegOrtTried = true;
-      p_->n.xsegOrt = ffort::open(modelDir + "/xseg_1.onnx");
+      xsegLog("opening ONNX Runtime CPU session");
+      p_->n.xsegOrt = ffort::open(xsegModelPath);
       if (!p_->n.xsegOrt && ffort::lastError()[0] != '\0')
         xsegLog("ONNX Runtime CPU session unavailable: %s", ffort::lastError());
     }
@@ -2189,6 +2244,10 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
     if (p_->n.xseg || p_->n.xsegOrt) {
       const double tx = nowMs();
       bool triedQnn = p_->n.xseg != nullptr;
+      if (p_->xsegCalls == 0)
+        xsegLog("first mask inference starting: QNN=%s, ORT CPU=%s",
+                triedQnn ? "available" : "unavailable",
+                p_->n.xsegOrt ? "available" : "not loaded");
       bool qnnMasked = triedQnn &&
                        createXsegMaskQnn(p_->n.xseg, crop, boxMask, &occlusionAwareMask);
       bool masked = qnnMasked;
@@ -2196,7 +2255,11 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
       // and use its CPU session for this and subsequent frames.
       if (!masked && !p_->n.xsegOrt && !p_->xsegOrtTried) {
         p_->xsegOrtTried = true;
+        xsegLog("opening ONNX Runtime CPU session after QNN inference failure");
         p_->n.xsegOrt = ffort::open(p_->modelDir + "/xseg_1.onnx");
+        if (!p_->n.xsegOrt && ffort::lastError()[0] != '\0')
+          xsegLog("ONNX Runtime CPU session unavailable after QNN inference failure: %s",
+                  ffort::lastError());
       }
       bool ortMasked = false;
       if (!masked && p_->n.xsegOrt) {

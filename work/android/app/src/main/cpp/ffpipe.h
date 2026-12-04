@@ -21,6 +21,8 @@ namespace ffpipe {
 
 // Drain diagnostic lines queued by optional XSeg mask execution.
 std::vector<std::string> takeXsegLogs();
+// Persist diagnostics immediately, including when a frame fails before Kotlin drains them.
+void setXsegLogFile(const std::string& path);
 
 struct Face {
   float landmark5[10];       // from the detector

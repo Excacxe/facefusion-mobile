@@ -47,6 +47,8 @@ class VideoSwapper(
     private val onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     private val onFrame: (bgr: ByteArray, w: Int, h: Int) -> Unit = { _, _, _ -> },
     private val onLog: (String) -> Unit = {},
+    /** XSeg lines already persisted directly by native; this callback keeps the UI log in sync. */
+    private val onXsegLog: (String) -> Unit = {},
     /**
      * Asked once per decoded frame. Returning true abandons the run.
      *
@@ -502,7 +504,7 @@ class VideoSwapper(
                         // so it already accounts for the ones decimation dropped.
                         val faces = NativePipe.processFrameAt(bgr, outW, outH,
                                                               if (syncing) swapped else -1)
-                        NativePipe.drainXsegLogs().forEach(onLog)
+                        NativePipe.drainXsegLogs().forEach(onXsegLog)
                         if (faces < 0) error("native: ${NativePipe.lastError()}")
                         onFrame(bgr, outW, outH)
                         feedEncoder(encoder, cropBgr(bgr, outW, outH, encW, encH),

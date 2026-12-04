@@ -20,6 +20,13 @@ object RunLogFile {
     private fun file(context: Context): File =
         File(File(context.filesDir, DIRECTORY), FILE_NAME)
 
+    fun path(context: Context): String {
+        val target = file(context.applicationContext)
+        target.parentFile?.mkdirs()
+        if (!target.exists()) target.createNewFile()
+        return target.absolutePath
+    }
+
     fun append(context: Context, line: String) {
         synchronized(lock) {
             runCatching {

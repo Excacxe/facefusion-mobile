@@ -1549,6 +1549,7 @@ class MainActivity : ComponentActivity() {
             log = RunLogFile.read(this).takeLast(4000)
         BugReport.install(this)
         NativePipe.ensureLoaded()
+        NativePipe.setXsegLogFile(RunLogFile.path(this))
         // BEFORE the first probe, and that ordering is the whole point: ModelPaths caches
         // the backend and the tier chain on first ask, so a runtime pinned in Settings and
         // applied any later would be ignored for the life of the process.
@@ -2334,13 +2335,15 @@ class MainActivity : ComponentActivity() {
         return "%d:%04.1f".format((t / 60).toInt(), t % 60)
     }
 
-    private fun appendLog(line: String) {
+    private fun appendLog(line: String, persist: Boolean = true) {
         log = (log + line + "\n").takeLast(4000)
-        RunLogFile.append(this, line)
+        if (persist) RunLogFile.append(this, line)
     }
 
     private fun drainNativeXsegLogs() {
-        NativePipe.drainXsegLogs().forEach(::appendLog)
+        // Native already writes these synchronously to the export file, so display them
+        // here without duplicating them in the persistent copy.
+        NativePipe.drainXsegLogs().forEach { appendLog(it, persist = false) }
     }
 
     private fun exportRunLog() {
@@ -4606,6 +4609,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onLog = { appendLog(it) },
+                        onXsegLog = { appendLog(it, persist = false) },
                         isCancelled = { cancelRequested },
                     ).swap(tgt!!.absolutePath, out.absolutePath).getOrThrow()
 
@@ -4990,6 +4994,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onLog = { appendLog(it) },
+                            onXsegLog = { appendLog(it, persist = false) },
                             isCancelled = { cancelRequested || BatchStatus.cancelled },
                         ).swap(f.absolutePath, out.absolutePath).getOrThrow()
                         // On THIS thread, while it is already off the main one: a retriever
@@ -5408,6 +5413,7 @@ class MainActivity : ComponentActivity() {
                     (voiceFile?.let { ", voice: ${it.name}" } ?: ""))
                 VideoSwapper(onProgress = { d, t -> if (d % 25 == 0) say("frame $d/$t") },
                              onLog = { say(it) },
+                             onXsegLog = { say(it) },
                              trackPeriod = opts.trackPeriod,
                              lipSync = opts.lipSync,
                              voicePath = voiceFile?.absolutePath)

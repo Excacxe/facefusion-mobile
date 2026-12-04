@@ -164,6 +164,11 @@ Java_com_facefusion_mobile_NativePipe_takeXsegLogsNative(JNIEnv* env, jclass) {
   return env->NewStringUTF(joined.c_str());
 }
 
+JNIEXPORT void JNICALL
+Java_com_facefusion_mobile_NativePipe_setXsegLogFileNative(JNIEnv* env, jclass, jstring path) {
+  ffpipe::setXsegLogFile(jstr(env, path));
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_facefusion_mobile_NativePipe_initEx(JNIEnv* env, jclass, jstring jLib, jstring jSkel,
                                              jstring jModels, jstring jSwapper,
