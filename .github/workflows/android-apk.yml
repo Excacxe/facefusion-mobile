@@ -24,7 +24,7 @@ jobs:
           set -euo pipefail
           mkdir -p _deps
           git clone --no-checkout https://github.com/Tencent/ncnn.git _deps/ncnn
-          git -C _deps/ncnn fetch --depth 1 origin 7e36d25
+          git -C _deps/ncnn fetch --depth 1 origin 7e36d25cb153092ba87a60530455c7376fedf452
           git -C _deps/ncnn checkout --detach FETCH_HEAD
           git -C _deps/ncnn submodule update --init --recursive --depth 1
 
