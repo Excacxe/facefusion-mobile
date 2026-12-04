@@ -17,7 +17,24 @@
 // guessing at a tensor layout from the host side.
 #include <cstdio>
 #include <cstdlib>
+#include <cstdarg>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 static bool ffdebug() { static bool v = getenv("FFDEBUG") != nullptr; return v; }
+
+static void xsegLog(const char* fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+#ifdef __ANDROID__
+  __android_log_vprint(ANDROID_LOG_INFO, "FaceFusion-XSeg", fmt, args);
+#else
+  fprintf(stderr, "[FaceFusion-XSeg] ");
+  vfprintf(stderr, fmt, args);
+  fputc('\n', stderr);
+#endif
+  va_end(args);
+}
 
 // FFNOMASKCACHE=1 forces the box-mask memo to miss on every frame, so ONE binary can
 // measure cached against uncached by alternating runs inside a single thermal session --
@@ -430,6 +447,12 @@ struct Pipeline::Impl {
   // env switch and the app never depends on one.
   int trackPeriodOverride = -1;
   bool xsegWarned = false;
+  bool xsegFallbackLogged = false;
+  unsigned int xsegCalls = 0;
+  unsigned int xsegSuccess = 0;
+  unsigned int xsegQnnSuccess = 0;
+  unsigned int xsegOrtSuccess = 0;
+  double xsegMsTotal = 0.0;
 };
 
 Pipeline::Pipeline() = default;
@@ -647,14 +670,20 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
         if (why.empty()) why = "unexpected XSeg input/output shapes";
         ffnn::release(p_->n.xseg);
         p_->n.xseg = nullptr;
-        fprintf(stderr, "optional xseg context did not execute on %s: %s\n", tier_.c_str(), why.c_str());
+        xsegLog("QNN context rejected on tier %s: %s", tier_.c_str(), why.c_str());
       }
     }
     if (!p_->n.xseg) {
       p_->n.xsegOrt = ffort::open(modelDir + "/xseg_1.onnx");
       if (!p_->n.xsegOrt && ffort::lastError()[0] != '\0')
-        fprintf(stderr, "optional XSeg ONNX session unavailable: %s\n", ffort::lastError());
+        xsegLog("ONNX Runtime CPU session unavailable: %s", ffort::lastError());
     }
+    if (p_->n.xseg)
+      xsegLog("ready: QNN context on tier %s", tier_.c_str());
+    else if (p_->n.xsegOrt)
+      xsegLog("ready: ONNX Runtime CPU session (QNN context absent or rejected)");
+    else
+      xsegLog("unavailable: using the existing box mask");
 
     // The face editor proves itself SEPARATELY, and a failure drops the editor rather
     // than the tier (see hasFaceEditor): the generator is the heaviest graph in the app,
@@ -2145,23 +2174,46 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
     const ffcv::MatF* faceMask = &boxMask;
     if (p_->n.xseg || p_->n.xsegOrt) {
       const double tx = nowMs();
-      bool masked = p_->n.xseg &&
-                    createXsegMaskQnn(p_->n.xseg, crop, boxMask, &occlusionAwareMask);
+      bool triedQnn = p_->n.xseg != nullptr;
+      bool qnnMasked = triedQnn &&
+                       createXsegMaskQnn(p_->n.xseg, crop, boxMask, &occlusionAwareMask);
+      bool masked = qnnMasked;
       // If the QNN context refuses an inference at runtime, open the pinned ONNX model once
       // and use its CPU session for this and subsequent frames.
-      if (!masked && !p_->n.xsegOrt)
+      if (!masked && !p_->n.xsegOrt) {
         p_->n.xsegOrt = ffort::open(p_->modelDir + "/xseg_1.onnx");
-      if (!masked && p_->n.xsegOrt)
-        masked = createXsegMaskOrt(p_->n.xsegOrt, crop, boxMask, &occlusionAwareMask);
+      }
+      bool ortMasked = false;
+      if (!masked && p_->n.xsegOrt) {
+        if (triedQnn && !p_->xsegFallbackLogged) {
+          xsegLog("QNN inference failed; switching to ONNX Runtime CPU (QNN: %s)",
+                  ffnn::lastError());
+          p_->xsegFallbackLogged = true;
+        }
+        ortMasked = masked = createXsegMaskOrt(p_->n.xsegOrt, crop, boxMask, &occlusionAwareMask);
+      }
       if (masked) {
         faceMask = &occlusionAwareMask;
+        ++p_->xsegSuccess;
+        if (qnnMasked) ++p_->xsegQnnSuccess;
+        if (ortMasked) ++p_->xsegOrtSuccess;
       } else if (!p_->xsegWarned) {
-        fprintf(stderr, "optional xseg inference failed; using the box mask (QNN: %s; ORT: %s)\n",
+        xsegLog("inference failed; using the box mask (QNN: %s; ORT: %s)",
                 ffnn::lastError(), ffort::lastError());
         p_->xsegWarned = true;
       }
-      msGeom += nowMs() - tx;
-      msGeomMask += nowMs() - tx;
+      const double xsegMs = nowMs() - tx;
+      msGeom += xsegMs;
+      msGeomMask += xsegMs;
+      p_->xsegMsTotal += xsegMs;
+      ++p_->xsegCalls;
+      if (p_->xsegCalls == 1 || p_->xsegCalls % 30 == 0) {
+        const char* backend = qnnMasked ? "QNN" : (ortMasked ? "ORT CPU" : "box fallback");
+        xsegLog("mask %u: backend=%s, result=%s, inference=%.1f ms; totals: %u/%u masks, QNN=%u, ORT=%u, avg=%.1f ms",
+                p_->xsegCalls, backend, masked ? "applied" : "not applied", xsegMs,
+                p_->xsegSuccess, p_->xsegCalls, p_->xsegQnnSuccess,
+                p_->xsegOrtSuccess, p_->xsegMsTotal / p_->xsegCalls);
+      }
     }
 
     // WHICH SOURCE to blend. setSource/addSource keep sourceSlots in the same order as
