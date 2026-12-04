@@ -52,6 +52,9 @@ SPECS = {
 	'edtalk':    [('source', 'edtalk_source', 1 * 1 * 80 * 16),
 				  ('target', 'edtalk_target', 1 * 3 * 256 * 256),
 				  ('weight', 'edtalk_weight', 1)],
+	# FaceFusion XSeg uses BGR NHWC crops scaled to [0,1], unlike the app's NCHW
+	# landmark/swapper calibration tensors. Build these with work/device/make_xseg_calib.py.
+	'xseg':      [('input', 'xseg', 1 * 256 * 256 * 3)],
 }
 
 

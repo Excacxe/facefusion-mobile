@@ -286,6 +286,10 @@ object ModelPaths {
         "nsfwq2" to "nsfw_2_sim",
     )
 
+    // XSeg is currently QNN-only. QNN resolves its contexts by logical model name and
+    // tier (xseg_<tier>.bin); no NCNN-converted pair is published, so filesFor("ncnn",
+    // "xseg") intentionally stays empty until a matching NCNN graph exists.
+
     /** Every QNN arch tier the app knows how to name. Not what this chip can LOAD. */
     val QNN_TIERS = listOf("v81s97", "v81", "v79", "v73", "v68")
 

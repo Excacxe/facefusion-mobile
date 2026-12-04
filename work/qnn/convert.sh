@@ -6,7 +6,7 @@
 #                                  # faithful proxy for the quantised build (trap #24)
 #   ./convert.sh <name>            # full W8A16 build -> context binary
 #
-# names: arcface | fan2d | yoloface | hyperswap | hyperswap_1b | hyperswap_1c | inswapper | nsfw | gpen | wav2lip
+# names: arcface | fan2d | yoloface | hyperswap | hyperswap_1b | hyperswap_1c | inswapper | nsfw | gpen | wav2lip | xseg
 #
 # Every graph here is a conv model, so --preserve_io layout on the image tensors is
 # MANDATORY (trap #7: omitting it measured -0.75 dB with nothing looking broken).
@@ -124,6 +124,14 @@ case "$NAME" in
     DIMS=(--input_dim source 1,1,80,16 --input_dim target 1,6,96,96)
     PRESERVE=(--preserve_io layout source target output)
     ;;
+  xseg)
+    # FaceFusion's XSeg occluder takes BGR NHWC [0,1] at 256x256 and returns a
+    # one-channel visible-face probability map. Keep that input layout on the QNN side;
+    # see facefusion.face_masker:create_occlusion_mask / forward_occlude_face.
+    ONNX=$FF/work/onnx/xseg_1.onnx
+    DIMS=(--input_dim input 1,256,256,3)
+    PRESERVE=(--preserve_io layout input output)
+    ;;
   inswapper)
     ONNX=$FF/work/onnx/inswapper_128_split_sim.onnx
     DIMS=(--input_dim target 1,3,128,128 --input_dim source 1,512)
@@ -200,7 +208,14 @@ fi
 NAME_SUFFIX="${NAME_SUFFIX}${TAG:-}"
 OUT=$HOME/ff-build/${NAME}${NAME_SUFFIX}${BUILD_TAG}
 mkdir -p "$OUT"
-[ -f "$ONNX" ] || { echo "ERROR: no $ONNX -- run work/export/prepare_onnx.py first"; exit 1; }
+if [ ! -f "$ONNX" ]; then
+  if [ "$NAME" = "xseg" ]; then
+    echo "ERROR: no $ONNX -- run work/qnn/fetch_xseg.sh first"
+  else
+    echo "ERROR: no $ONNX -- run work/export/prepare_onnx.py first"
+  fi
+  exit 1
+fi
 
 QFLAGS=()
 n=0

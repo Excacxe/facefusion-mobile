@@ -113,8 +113,9 @@ Backend active();
 using Handle = void*;
 
 // Open a model BY LOGICAL NAME -- "yoloface", "fan2d", "arcface", "hyperswap",
-// "inswapper", "gpen", "nsfw". The backend resolves the filename, including the arch tier
-// where that concept exists. Returns nullptr and sets lastError() when it cannot.
+// "inswapper", "gpen", "xseg", "nsfw". The backend resolves the filename, including
+// the arch tier where that concept exists. Returns nullptr and sets lastError() when it
+// cannot. xseg is optional and currently has a QNN context but no NCNN pair.
 Handle open(const std::string& logicalName, Placement p = Placement::Default);
 void release(Handle h);
 

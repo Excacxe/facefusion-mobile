@@ -210,7 +210,7 @@ object ModelDownload {
     // has, not additions to the set it needs.
     private val OPTIONAL_MODELS =
         listOf("gpen", "edtalk", "wav2lip", "hyperswap_1b", "hyperswap_1c",
-               ModelPaths.LIVEPORTRAIT)
+               ModelPaths.LIVEPORTRAIT, "xseg")
 
     /** Which of [entries] are not already present and correct in [dir]. */
     fun missing(dir: File, entries: List<Entry>): List<Entry> =

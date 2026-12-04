@@ -60,6 +60,8 @@ SPECS = {
 	'inswapper': dict(onnx='onnx/inswapper_128_split_sim.onnx',
 					  inputs=[('target', 'calib/swap_target_128', (1, 3, 128, 128)),
 							  ('source', 'calib/swap_source_128', (1, 512))]),
+	'xseg':      dict(onnx='onnx/xseg_1.onnx',
+					  inputs=[('input', 'calib/xseg_heldout', (1, 256, 256, 3))]),
 }
 
 

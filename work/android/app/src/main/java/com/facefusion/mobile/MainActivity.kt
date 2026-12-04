@@ -2746,6 +2746,7 @@ class MainActivity : ComponentActivity() {
             // the Advanced panel offers a switch for, and that /health reports as present,
             // was invisible on the one screen whose job is to say what is installed.
             "gpen" to getString(R.string.model_enhancer),
+            "xseg" to getString(R.string.model_face_occlusion),
             // Added the day the lip syncer shipped, and it is the SECOND time this list
             // has caused exactly this bug: the comment above records gpen being invisible
             // on the one screen whose job is to say what is installed. A hardcoded list

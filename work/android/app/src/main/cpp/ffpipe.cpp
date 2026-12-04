@@ -51,6 +51,9 @@ double nowMs() {
 // a graph and that avoids porting its weights separately.
 struct Nets {
   ffnn::Handle det = nullptr, fan = nullptr, fan685 = nullptr, arc = nullptr, swap = nullptr;
+  // Optional visible-face/occlusion mask (FaceFusion XSeg). Its absence must not prevent
+  // the ordinary box-mask swap from starting.
+  ffnn::Handle xseg = nullptr;
   ffnn::Handle lip = nullptr;   // the lip syncer, optional exactly like the enhancer
   // WHICH lip syncer. The two are not variants of one graph -- they take different crops
   // at different sizes and a different number of inputs -- so syncLip branches on this
@@ -130,6 +133,86 @@ bool probeExecutes(ffnn::Handle h, std::string* why) {
     for (float f : o)
       if (!std::isfinite(f)) { *why = "non-finite output"; return true; }
   return true;
+}
+
+// cv2.resize semantics for the single-channel probability map returned by XSeg. Use
+// half-pixel centres and clamp the edge taps, matching OpenCV's linear resize convention.
+ffcv::MatF resizeMaskLinear(const ffcv::MatF& src, int dw, int dh) {
+  ffcv::MatF dst(dw, dh);
+  if (src.w <= 0 || src.h <= 0 || dw <= 0 || dh <= 0) return dst;
+  const double sx = (double)src.w / dw, sy = (double)src.h / dh;
+  for (int y = 0; y < dh; ++y) {
+    double fy = (y + 0.5) * sy - 0.5;
+    int y0 = (int)std::floor(fy);
+    fy -= y0;
+    if (y0 < 0) { y0 = 0; fy = 0; }
+    int y1 = std::min(y0 + 1, src.h - 1);
+    for (int x = 0; x < dw; ++x) {
+      double fx = (x + 0.5) * sx - 0.5;
+      int x0 = (int)std::floor(fx);
+      fx -= x0;
+      if (x0 < 0) { x0 = 0; fx = 0; }
+      int x1 = std::min(x0 + 1, src.w - 1);
+      const double a = src.row(y0)[x0] * (1.0 - fx) + src.row(y0)[x1] * fx;
+      const double b = src.row(y1)[x0] * (1.0 - fx) + src.row(y1)[x1] * fx;
+      dst.row(y)[x] = (float)(a * (1.0 - fy) + b * fy);
+    }
+  }
+  return dst;
+}
+
+// XSeg receives FaceFusion's 256x256 BGR crop as NHWC float [0,1] and returns one
+// visible-face probability plane. Intersecting it with the existing box alpha means
+// pixels marked occluded stay byte-for-byte from the original frame during pasteBack.
+bool createXsegMask(ffnn::Handle h, const ffcv::Image& crop, const ffcv::MatF& boxMask,
+                    ffcv::MatF* outMask) {
+  constexpr int S = 256;
+  ffcv::Image small = ffcv::resizeLinear(crop, S, S);
+  std::vector<float> input((size_t)S * S * 3);
+  for (int y = 0; y < S; ++y) {
+    const uint8_t* row = small.row(y);
+    for (int x = 0; x < S; ++x)
+      for (int c = 0; c < 3; ++c)
+        input[((size_t)y * S + x) * 3 + c] = row[x * 3 + c] / 255.0f;
+  }
+  std::vector<std::vector<float>> outputs;
+  if (!ffnn::execute(h, {"input"}, {input.data()}, outputs) || outputs.empty() ||
+      outputs[0].size() != (size_t)S * S)
+    return false;
+
+  ffcv::MatF visible(S, S);
+  for (size_t i = 0; i < visible.data.size(); ++i) {
+    const float v = outputs[0][i];
+    if (!std::isfinite(v)) return false;
+    visible.data[i] = std::max(0.0f, std::min(v, 1.0f));
+  }
+
+  // Match FaceFusion's occlusion-mask feather: Gaussian smooth, then remap [0.5,1]
+  // to [0,1]. It suppresses uncertain low-probability spill around the face contour.
+  visible = ffcv::gaussianBlur(visible, 5.0);
+  for (float& v : visible.data)
+    v = (std::max(0.5f, std::min(v, 1.0f)) - 0.5f) * 2.0f;
+  visible = resizeMaskLinear(visible, boxMask.w, boxMask.h);
+
+  *outMask = boxMask;
+  for (size_t i = 0; i < outMask->data.size(); ++i)
+    outMask->data[i] = std::min(outMask->data[i], visible.data[i]);
+  return true;
+}
+
+bool xsegIoMatches(ffnn::Handle h) {
+  const auto names = ffnn::inputNames(h);
+  const auto inputs = ffnn::inputShapes(h);
+  const auto outputs = ffnn::outputShapes(h);
+  if (names != std::vector<std::string>{"input"} || inputs.size() != 1 ||
+      inputs[0] != std::vector<int>{1, 256, 256, 3} || outputs.size() != 1)
+    return false;
+  size_t count = 1;
+  for (int d : outputs[0]) {
+    if (d <= 0) return false;
+    count *= (size_t)d;
+  }
+  return count == (size_t)256 * 256;
 }
 
 }  // namespace
@@ -321,13 +404,15 @@ struct Pipeline::Impl {
   // <0 means "not set by the caller": fall back to FFTRACK so the headless CLI keeps its
   // env switch and the app never depends on one.
   int trackPeriodOverride = -1;
+  bool xsegWarned = false;
 };
 
 Pipeline::Pipeline() = default;
 
 Pipeline::~Pipeline() {
   if (p_) {
-    for (auto h : {p_->n.det, p_->n.fan, p_->n.fan685, p_->n.arc, p_->n.swap, p_->n.lip, p_->n.nsfw,
+    for (auto h : {p_->n.det, p_->n.fan, p_->n.fan685, p_->n.arc, p_->n.swap, p_->n.xseg,
+                   p_->n.lip, p_->n.nsfw,
                    p_->n.enh})
       if (h) ffnn::release(h);
   }
@@ -391,7 +476,7 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
   auto dropNets = [&]() {
     for (ffnn::Handle* h : {&p_->n.det, &p_->n.fan, &p_->n.fan685, &p_->n.arc, &p_->n.lip,
                             &p_->n.swap, &p_->n.nsfw, &p_->n.enh, &p_->n.lpFeat,
-                            &p_->n.lpMotion, &p_->n.lpGen}) {
+                            &p_->n.lpMotion, &p_->n.lpGen, &p_->n.xseg}) {
       if (*h) ffnn::release(*h);
       *h = nullptr;
     }
@@ -419,6 +504,11 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
     p_->n.arc = open("arcface");              if (!p_->n.arc) return false;
     p_->n.swap = open(swapperName.c_str());   if (!p_->n.swap) return false;
     p_->n.fan685 = open("fan685");   // optional; absent -> geometric fallback
+
+    // Visible-face segmentation. Optional for backwards-compatible installs: when the
+    // QNN context is present, swapAll intersects its visible-face matte with the box
+    // mask; otherwise the existing box mask remains the exact fallback.
+    p_->n.xseg = ffnn::open("xseg");
 
     // The face enhancer. Optional in the strongest sense: a separate download, most
     // installs will not have it, and a missing file must never be an init failure.
@@ -519,6 +609,19 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
       err_ = "tier " + tier_ + " loaded but does not execute: " + report;
       rejectedWhy_ = err_;
       return false;
+    }
+
+    // XSeg is optional and should never reject an otherwise usable tier. Its context is
+    // nevertheless exercised here; a stale/incompatible optional artifact is discarded
+    // and the swap path falls back to the ordinary box mask.
+    if (p_->n.xseg) {
+      std::string why;
+      if (!probeExecutes(p_->n.xseg, &why) || !xsegIoMatches(p_->n.xseg)) {
+        if (why.empty()) why = "unexpected XSeg input/output shapes";
+        ffnn::release(p_->n.xseg);
+        p_->n.xseg = nullptr;
+        LOGW("optional xseg context did not execute on %s: %s", tier_.c_str(), why.c_str());
+      }
     }
 
     // The face editor proves itself SEPARATELY, and a failure drops the editor rather
@@ -1966,7 +2069,7 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
   // larger than the graph and paste_back works on the crop. Cached, because CS, maskBlur
   // and maskPadding are identical on every frame of a run and this is a 79-tap blur.
   double tm = nowMs();
-  const ffcv::MatF& mask = p_->swapBoxMask.get(CS, cfg.maskBlur, cfg.maskPadding);
+  const ffcv::MatF& boxMask = p_->swapBoxMask.get(CS, cfg.maskBlur, cfg.maskPadding);
   msGeom += nowMs() - tm;
   msGeomMask += nowMs() - tm;
 
@@ -2002,6 +2105,23 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
     double tw3 = nowMs();
     ffcv::Image crop = ffcv::warpAffine(frame, am, CS, CS, ffcv::BORDER_REPLICATE);
     msGeomWarp += nowMs() - tw3;
+
+    // Per-face XSeg alpha. The face is still original here, before this pass has pasted
+    // any generated pixels back. Failure of an optional mask inference simply retains the
+    // existing box mask so a missing/unsupported artifact cannot break swapping.
+    ffcv::MatF occlusionAwareMask;
+    const ffcv::MatF* faceMask = &boxMask;
+    if (p_->n.xseg) {
+      const double tx = nowMs();
+      if (createXsegMask(p_->n.xseg, crop, boxMask, &occlusionAwareMask)) {
+        faceMask = &occlusionAwareMask;
+      } else if (!p_->xsegWarned) {
+        LOGW("optional xseg inference failed; using the box mask for this face");
+        p_->xsegWarned = true;
+      }
+      msGeom += nowMs() - tx;
+      msGeomMask += nowMs() - tx;
+    }
 
     // WHICH SOURCE to blend. setSource/addSource keep sourceSlots in the same order as
     // the caller's list, and setActiveSource flips this index between frames -- that is
@@ -2082,7 +2202,7 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
     // regeneration overwrote nearly everything it had just sharpened.
 
     t0 = nowMs();
-    ffcv::pasteBack(frame, outCrop, mask, am);
+    ffcv::pasteBack(frame, outCrop, *faceMask, am);
     msGeom += nowMs() - t0;
     msGeomPaste += nowMs() - t0;
   }
