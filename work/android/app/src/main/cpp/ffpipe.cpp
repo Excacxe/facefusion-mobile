@@ -204,8 +204,8 @@ bool finishXsegMask(const std::vector<float>& probabilities, const ffcv::MatF& b
   return true;
 }
 
-bool createXsegMask(ffnn::Handle h, const ffcv::Image& crop, const ffcv::MatF& boxMask,
-                    ffcv::MatF* outMask) {
+bool createXsegMaskQnn(ffnn::Handle h, const ffcv::Image& crop, const ffcv::MatF& boxMask,
+                       ffcv::MatF* outMask) {
   std::vector<float> input;
   if (!createXsegInput(crop, &input)) return false;
   std::vector<std::vector<float>> outputs;
@@ -215,8 +215,8 @@ bool createXsegMask(ffnn::Handle h, const ffcv::Image& crop, const ffcv::MatF& b
   return finishXsegMask(outputs[0], boxMask, outMask);
 }
 
-bool createXsegMask(ffort::Handle h, const ffcv::Image& crop, const ffcv::MatF& boxMask,
-                    ffcv::MatF* outMask) {
+bool createXsegMaskOrt(ffort::Handle h, const ffcv::Image& crop, const ffcv::MatF& boxMask,
+                       ffcv::MatF* outMask) {
   std::vector<float> input(256u * 256u * 3u);
   if (!createXsegInput(crop, &input)) return false;
   std::vector<float> output(256u * 256u);
@@ -647,13 +647,13 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
         if (why.empty()) why = "unexpected XSeg input/output shapes";
         ffnn::release(p_->n.xseg);
         p_->n.xseg = nullptr;
-        LOGW("optional xseg context did not execute on %s: %s", tier_.c_str(), why.c_str());
+        fprintf(stderr, "optional xseg context did not execute on %s: %s\n", tier_.c_str(), why.c_str());
       }
     }
     if (!p_->n.xseg) {
       p_->n.xsegOrt = ffort::open(modelDir + "/xseg_1.onnx");
       if (!p_->n.xsegOrt && ffort::lastError()[0] != '\0')
-        LOGW("optional XSeg ONNX session unavailable: %s", ffort::lastError());
+        fprintf(stderr, "optional XSeg ONNX session unavailable: %s\n", ffort::lastError());
     }
 
     // The face editor proves itself SEPARATELY, and a failure drops the editor rather
@@ -2146,18 +2146,18 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
     if (p_->n.xseg || p_->n.xsegOrt) {
       const double tx = nowMs();
       bool masked = p_->n.xseg &&
-                    createXsegMask(p_->n.xseg, crop, boxMask, &occlusionAwareMask);
+                    createXsegMaskQnn(p_->n.xseg, crop, boxMask, &occlusionAwareMask);
       // If the QNN context refuses an inference at runtime, open the pinned ONNX model once
       // and use its CPU session for this and subsequent frames.
       if (!masked && !p_->n.xsegOrt)
         p_->n.xsegOrt = ffort::open(p_->modelDir + "/xseg_1.onnx");
       if (!masked && p_->n.xsegOrt)
-        masked = createXsegMask(p_->n.xsegOrt, crop, boxMask, &occlusionAwareMask);
+        masked = createXsegMaskOrt(p_->n.xsegOrt, crop, boxMask, &occlusionAwareMask);
       if (masked) {
         faceMask = &occlusionAwareMask;
       } else if (!p_->xsegWarned) {
-        LOGW("optional xseg inference failed; using the box mask (QNN: %s; ORT: %s)",
-             ffnn::lastError(), ffort::lastError());
+        fprintf(stderr, "optional xseg inference failed; using the box mask (QNN: %s; ORT: %s)\n",
+                ffnn::lastError(), ffort::lastError());
         p_->xsegWarned = true;
       }
       msGeom += nowMs() - tx;
