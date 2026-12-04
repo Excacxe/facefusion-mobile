@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <mutex>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 
@@ -22,14 +23,53 @@ struct Model {
     auto output = session.GetOutputNameAllocated(0, allocator);
     inputName = input.get();
     outputName = output.get();
-    const std::vector<int64_t> expectedInput = {1, 256, 256, 3};
     auto inputInfo = session.GetInputTypeInfo(0).GetTensorTypeAndShapeInfo();
     auto outputInfo = session.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo();
+    const auto inputShape = inputInfo.GetShape();
+    const auto outputShape = outputInfo.GetShape();
+    auto dims = [](const std::vector<int64_t>& shape) {
+      std::ostringstream text;
+      text << '[';
+      for (size_t i = 0; i < shape.size(); ++i) {
+        if (i) text << ',';
+        text << shape[i];
+      }
+      return text.str() + ']';
+    };
+
+    // ONNX often represents the batch as a symbolic dimension (-1), even though this
+    // runtime always submits one 256x256 image. Accept that dynamic batch and dynamic
+    // spatial axes while keeping the channel-last XSeg input layout intact.
+    bool inputCompatible = inputShape.size() == 4 &&
+        (inputShape[0] == 1 || inputShape[0] < 0) &&
+        (inputShape[1] == 256 || inputShape[1] < 0) &&
+        (inputShape[2] == 256 || inputShape[2] < 0) &&
+        (inputShape[3] == 3 || inputShape[3] < 0);
+
+    // Outputs may be [1,256,256], [1,256,256,1] or [1,1,256,256]. If only the
+    // batch axis is dynamic, the runtime's batch=1 still produces the expected plane.
+    bool outputCompatible = outputShape.size() == 3 || outputShape.size() == 4;
+    int64_t outputElements = 1;
+    size_t firstOutputDim = outputShape.size() == 4 ? 1 : 0;
+    if (outputCompatible && outputShape.size() == 4 &&
+        outputShape[0] != 1 && outputShape[0] >= 0)
+      outputCompatible = false;
+    for (size_t i = firstOutputDim; outputCompatible && i < outputShape.size(); ++i) {
+      if (outputShape[i] <= 0) {
+        outputCompatible = false;
+      } else {
+        outputElements *= outputShape[i];
+      }
+    }
+    outputCompatible = outputCompatible && outputElements == 256 * 256;
+
     if (inputInfo.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
-        inputInfo.GetShape() != expectedInput ||
+        !inputCompatible ||
         outputInfo.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
-        outputInfo.GetElementCount() != 256u * 256u)
-      throw std::runtime_error("unexpected XSeg ONNX input/output shape");
+        !outputCompatible) {
+      throw std::runtime_error("XSeg ONNX shape mismatch: input=" + dims(inputShape) +
+                               ", output=" + dims(outputShape));
+    }
   }
 
   static Ort::SessionOptions makeOptions() {

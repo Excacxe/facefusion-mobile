@@ -458,6 +458,7 @@ struct Pipeline::Impl {
   // <0 means "not set by the caller": fall back to FFTRACK so the headless CLI keeps its
   // env switch and the app never depends on one.
   int trackPeriodOverride = -1;
+  bool xsegOrtTried = false;
   bool xsegWarned = false;
   bool xsegFallbackLogged = false;
   unsigned int xsegCalls = 0;
@@ -686,6 +687,7 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
       }
     }
     if (!p_->n.xseg) {
+      p_->xsegOrtTried = true;
       p_->n.xsegOrt = ffort::open(modelDir + "/xseg_1.onnx");
       if (!p_->n.xsegOrt && ffort::lastError()[0] != '\0')
         xsegLog("ONNX Runtime CPU session unavailable: %s", ffort::lastError());
@@ -2192,7 +2194,8 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
       bool masked = qnnMasked;
       // If the QNN context refuses an inference at runtime, open the pinned ONNX model once
       // and use its CPU session for this and subsequent frames.
-      if (!masked && !p_->n.xsegOrt) {
+      if (!masked && !p_->n.xsegOrt && !p_->xsegOrtTried) {
+        p_->xsegOrtTried = true;
         p_->n.xsegOrt = ffort::open(p_->modelDir + "/xseg_1.onnx");
       }
       bool ortMasked = false;
