@@ -23,15 +23,18 @@ struct Model {
     auto output = session.GetOutputNameAllocated(0, allocator);
     inputName = input.get();
     outputName = output.get();
-    auto inputInfo = session.GetInputTypeInfo(0).GetTensorTypeAndShapeInfo();
-    auto outputInfo = session.GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo();
+    // GetTensorTypeAndShapeInfo() returns an UNOWNED view into its TypeInfo. Keep the
+    // owners alive while reading the tensor metadata; chaining from the temporary TypeInfo
+    // leaves dangling pointers and produced both the earlier "vector" exception and bogus
+    // element types on device.
+    auto inputType = session.GetInputTypeInfo(0);
+    auto outputType = session.GetOutputTypeInfo(0);
+    auto inputInfo = inputType.GetTensorTypeAndShapeInfo();
+    auto outputInfo = outputType.GetTensorTypeAndShapeInfo();
     // This is the SHA-pinned FaceFusion xseg_1.onnx graph. Its contract is one float
-    // NHWC [1,256,256,3] input and one float 256x256 probability plane. Do not query
-    // GetShape() here: ORT's C++ wrapper obtains its vector length from
-    // GetDimensionsCount(), which can return an uninitialised value for dynamic graph
-    // dimensions (microsoft/onnxruntime#24300). On Android that surfaced as
-    // std::length_error("vector") while opening this model, disabling XSeg altogether.
-    // The supplied input has a fixed shape and the output is checked after inference,
+    // NHWC [1,256,256,3] input and one float 256x256 probability plane. Its declared graph
+    // dimensions are unnecessary here; avoid materializing a shape vector for symbolic
+    // axes. The supplied input shape is fixed and output size is checked after inference,
     // when the runtime's output dimensions are concrete.
     if (inputInfo.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
         outputInfo.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT)
