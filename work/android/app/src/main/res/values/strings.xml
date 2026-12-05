@@ -170,6 +170,8 @@
     <string name="opt_padding">Padding</string>
     <string name="opt_padding_hint">shrinks the swapped region, letting more of the original show</string>
     <string name="opt_padding_per_edge">Per-edge padding</string>
+    <string name="opt_xseg_mask">XSeg occlusion mask</string>
+    <string name="opt_xseg_hint">Keep visible objects in front of the face; can be slow on CPU</string>
     <string name="opt_edge_top">Top</string>
     <string name="opt_edge_right">Right</string>
     <string name="opt_edge_bottom">Bottom</string>

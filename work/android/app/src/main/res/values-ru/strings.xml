@@ -125,6 +125,8 @@
     <string name="opt_padding">Отступ</string>
     <string name="opt_padding_hint">уменьшает заменяемую область, оставляя больше оригинала</string>
     <string name="opt_padding_per_edge">Отступ по краям</string>
+    <string name="opt_xseg_mask">Маска перекрытия XSeg</string>
+    <string name="opt_xseg_hint">Сохраняет предметы перед лицом; на CPU может работать медленно</string>
     <string name="opt_edge_top">Сверху</string>
     <string name="opt_edge_right">Справа</string>
     <string name="opt_edge_bottom">Снизу</string>

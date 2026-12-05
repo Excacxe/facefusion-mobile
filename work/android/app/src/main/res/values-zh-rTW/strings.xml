@@ -121,6 +121,8 @@
     <string name="opt_padding">邊界</string>
     <string name="opt_padding_hint">縮小換臉區域，讓更多原圖顯露出來</string>
     <string name="opt_padding_per_edge">分別設定各邊</string>
+    <string name="opt_xseg_mask">XSeg 遮擋遮罩</string>
+    <string name="opt_xseg_hint">保留臉部前方的物體；使用 CPU 時可能較慢</string>
     <string name="opt_edge_top">上</string>
     <string name="opt_edge_right">右</string>
     <string name="opt_edge_bottom">下</string>

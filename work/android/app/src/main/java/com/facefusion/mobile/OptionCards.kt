@@ -382,6 +382,19 @@ fun FaceMaskerCard(
                 if (!on) onChange(opts.copy(maskPadding = List(4) { _ -> pad.max() }))
             })
         }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.opt_xseg_mask),
+                     style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(R.string.opt_xseg_hint),
+                     style = MaterialTheme.typography.bodySmall,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(checked = opts.xsegEnabled, onCheckedChange = { enabled ->
+                onChange(opts.copy(xsegEnabled = enabled))
+            })
+        }
     }
 }
 

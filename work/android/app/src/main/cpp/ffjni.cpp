@@ -120,7 +120,8 @@ void applyFaceEditor(ffpipe::Config& cfg) {
 
 void tunables(JNIEnv* env, ffpipe::Config& cfg, jfloat weight, jfloat maskBlur,
               jintArray jPadding, jfloat detScore, jfloat lmkScore, jint pixelBoost,
-              jboolean largestOnly, jboolean faceEnhance, jfloat enhanceBlend,
+              jboolean largestOnly, jboolean xsegEnabled,
+              jboolean faceEnhance, jfloat enhanceBlend,
               jfloat lipSyncWeight, jfloat referenceDistance) {
   cfg.swapperWeight = std::fmin(1.f, std::fmax(0.f, weight));
   cfg.maskBlur = std::fmin(1.f, std::fmax(0.f, maskBlur));
@@ -128,6 +129,7 @@ void tunables(JNIEnv* env, ffpipe::Config& cfg, jfloat weight, jfloat maskBlur,
   cfg.landmarkerScore = std::fmin(1.f, std::fmax(0.f, lmkScore));
   cfg.pixelBoost = pixelBoost < 1 ? 1 : (pixelBoost > 4 ? 4 : pixelBoost);
   cfg.swapLargestOnly = largestOnly == JNI_TRUE;
+  cfg.xsegEnabled = xsegEnabled == JNI_TRUE;
   // Asking for the enhancer is not the same as having it: hasEnhancer() decides, and the
   // stage is skipped silently when gpen_<tier>.bin was not there. A stale saved preference
   // from a build that had the model must not become a failed run.
@@ -175,7 +177,7 @@ Java_com_facefusion_mobile_NativePipe_initEx(JNIEnv* env, jclass, jstring jLib, 
                                              jfloat weight, jfloat maskBlur,
                                              jintArray jPadding, jfloat detScore,
                                              jfloat lmkScore, jint pixelBoost,
-                                             jboolean largestOnly,
+                                             jboolean largestOnly, jboolean xsegEnabled,
                                              jboolean faceEnhance, jfloat enhanceBlend,
                                              jfloat lipSyncWeight,
                                              jfloat referenceDistance) {
@@ -187,7 +189,8 @@ Java_com_facefusion_mobile_NativePipe_initEx(JNIEnv* env, jclass, jstring jLib, 
     cfg.swapDenorm = false; cfg.swapperIsHyperswap = false;
   }
   tunables(env, cfg, weight, maskBlur, jPadding, detScore, lmkScore, pixelBoost,
-           largestOnly, faceEnhance, enhanceBlend, lipSyncWeight, referenceDistance);
+           largestOnly, xsegEnabled, faceEnhance, enhanceBlend, lipSyncWeight,
+           referenceDistance);
 
   // PUSHED, not passed. There are four paths into init -- the preview, runSwap, the
   // self-test and the API -- and a per-call-site argument is a list you can be absent
@@ -233,7 +236,7 @@ Java_com_facefusion_mobile_NativePipe_setOptionsEx(JNIEnv* env, jclass,
                                                    jfloat weight, jfloat maskBlur,
                                                    jintArray jPadding, jfloat detScore,
                                                    jfloat lmkScore, jint pixelBoost,
-                                                   jboolean largestOnly,
+                                                   jboolean largestOnly, jboolean xsegEnabled,
                                                    jboolean faceEnhance,
                                                    jfloat enhanceBlend,
                                                    jfloat lipSyncWeight,
@@ -241,7 +244,8 @@ Java_com_facefusion_mobile_NativePipe_setOptionsEx(JNIEnv* env, jclass,
   if (!g_pipe) return JNI_FALSE;
   ffpipe::Config cfg;
   tunables(env, cfg, weight, maskBlur, jPadding, detScore, lmkScore, pixelBoost,
-           largestOnly, faceEnhance, enhanceBlend, lipSyncWeight, referenceDistance);
+           largestOnly, xsegEnabled, faceEnhance, enhanceBlend, lipSyncWeight,
+           referenceDistance);
   g_pipe->updateConfig(cfg);
   return JNI_TRUE;
 }

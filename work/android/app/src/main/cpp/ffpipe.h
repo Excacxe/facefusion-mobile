@@ -47,6 +47,7 @@ struct Config {
   float nmsThreshold = 0.4f;
   float maskBlur = 0.3f;
   int maskPadding[4] = {0, 0, 0, 0};   // top, right, bottom, left -- percent, 0..100
+  bool xsegEnabled = true;              // optional visible-face/occlusion mask
 
   // --face-swapper-weight.  Not a blend of images: it blends the two IDENTITY embeddings
   // before the generator sees them (face_swapper/core.py:715), so it changes who the face

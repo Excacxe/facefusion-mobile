@@ -27,6 +27,7 @@ object NativePipe {
         weight: Float, maskBlur: Float, maskPadding: IntArray,
         detectorScore: Float, landmarkerScore: Float,
         pixelBoost: Int, largestOnly: Boolean,
+        xsegEnabled: Boolean,
         faceEnhance: Boolean, enhanceBlend: Float,
         lipSyncWeight: Float, referenceDistance: Float,
     ): Boolean
@@ -38,7 +39,7 @@ object NativePipe {
         return initEx(libDir, skelDir, modelDir, opts.swapper,
                       opts.weight, opts.maskBlur, opts.maskPadding.toIntArray(),
                       opts.detectorScore, opts.landmarkerScore,
-                      opts.pixelBoost, opts.largestOnly,
+                      opts.pixelBoost, opts.largestOnly, opts.xsegEnabled,
                       opts.faceEnhance, opts.enhanceBlend, opts.lipSyncWeight,
                       opts.referenceDistance)
     }
@@ -111,6 +112,7 @@ object NativePipe {
         weight: Float, maskBlur: Float, maskPadding: IntArray,
         detectorScore: Float, landmarkerScore: Float,
         pixelBoost: Int, largestOnly: Boolean,
+        xsegEnabled: Boolean,
         faceEnhance: Boolean, enhanceBlend: Float,
         lipSyncWeight: Float, referenceDistance: Float,
     ): Boolean
@@ -121,7 +123,7 @@ object NativePipe {
         pushFaceEditor(opts)
         return setOptionsEx(opts.weight, opts.maskBlur, opts.maskPadding.toIntArray(),
                             opts.detectorScore, opts.landmarkerScore,
-                            opts.pixelBoost, opts.largestOnly,
+                            opts.pixelBoost, opts.largestOnly, opts.xsegEnabled,
                             opts.faceEnhance, opts.enhanceBlend, opts.lipSyncWeight,
                             opts.referenceDistance)
     }

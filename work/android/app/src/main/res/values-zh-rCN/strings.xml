@@ -118,6 +118,8 @@
     <string name="opt_padding">边距</string>
     <string name="opt_padding_hint">缩小换脸区域，让更多原图显露出来</string>
     <string name="opt_padding_per_edge">分别设置各边</string>
+    <string name="opt_xseg_mask">XSeg 遮挡蒙版</string>
+    <string name="opt_xseg_hint">保留脸部前方的物体；使用 CPU 时可能较慢</string>
     <string name="opt_edge_top">上</string>
     <string name="opt_edge_right">右</string>
     <string name="opt_edge_bottom">下</string>

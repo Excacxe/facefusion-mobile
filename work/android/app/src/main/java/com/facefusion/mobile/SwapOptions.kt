@@ -34,6 +34,9 @@ data class SwapOptions(
     /** `--face-mask-padding`, top/right/bottom/left, 0-100 percent. Shrinks the region. */
     val maskPadding: List<Int> = listOf(0, 0, 0, 0),
 
+    /** Run the optional XSeg occlusion mask before blending the swapped face. */
+    val xsegEnabled: Boolean = true,
+
     /** `--face-detector-score`, 0.0-1.0 step 0.05. Raise it to ignore uncertain faces. */
     val detectorScore: Float = 0.5f,
 
@@ -227,6 +230,7 @@ data class SwapOptions(
             .putFloat(K_WEIGHT, weight)
             .putFloat(K_BLUR, maskBlur)
             .putString(K_PADDING, maskPadding.joinToString(","))
+            .putBoolean(K_XSEG, xsegEnabled)
             .putFloat(K_DET, detectorScore)
             .putFloat(K_LMK, landmarkerScore)
             .putInt(K_BOOST, pixelBoost)
@@ -251,6 +255,7 @@ data class SwapOptions(
         private const val K_WEIGHT = "weight"
         private const val K_BLUR = "mask_blur"
         private const val K_PADDING = "mask_padding"
+        private const val K_XSEG = "xseg_enabled"
         private const val K_DET = "detector_score"
         private const val K_LMK = "landmarker_score"
         private const val K_BOOST = "pixel_boost"
@@ -317,6 +322,7 @@ data class SwapOptions(
                 weight = p.getFloat(K_WEIGHT, d.weight),
                 maskBlur = p.getFloat(K_BLUR, d.maskBlur),
                 maskPadding = padding,
+                xsegEnabled = p.getBoolean(K_XSEG, d.xsegEnabled),
                 detectorScore = p.getFloat(K_DET, d.detectorScore),
                 landmarkerScore = p.getFloat(K_LMK, d.landmarkerScore),
                 pixelBoost = p.getInt(K_BOOST, d.pixelBoost),

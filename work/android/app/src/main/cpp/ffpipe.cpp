@@ -626,6 +626,7 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
       xsegLog("ONNX model: missing at %s", xsegModelPath.c_str());
     p_->n.xseg = ffnn::open("xseg");
     xsegLog("init: QNN context %s", p_->n.xseg ? "opened" : "not found or unavailable");
+    xsegLog("occlusion mask setting: %s", cfg.xsegEnabled ? "enabled" : "disabled");
 
     // The face enhancer. Optional in the strongest sense: a separate download, most
     // installs will not have it, and a missing file must never be an init failure.
@@ -884,6 +885,7 @@ void Pipeline::updateConfig(const Config& c) {
   live.nmsThreshold      = c.nmsThreshold;
   live.maskBlur          = c.maskBlur;
   for (int i = 0; i < 4; ++i) live.maskPadding[i] = c.maskPadding[i];
+  live.xsegEnabled       = c.xsegEnabled;
   live.swapperWeight     = c.swapperWeight;
   live.pixelBoost        = c.pixelBoost;
   live.swapLargestOnly   = c.swapLargestOnly;
@@ -2241,7 +2243,7 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
     // existing box mask so a missing/unsupported artifact cannot break swapping.
     ffcv::MatF occlusionAwareMask;
     const ffcv::MatF* faceMask = &boxMask;
-    if (p_->n.xseg || p_->n.xsegOrt) {
+    if (cfg.xsegEnabled && (p_->n.xseg || p_->n.xsegOrt)) {
       const double tx = nowMs();
       bool triedQnn = p_->n.xseg != nullptr;
       if (p_->xsegCalls == 0)
