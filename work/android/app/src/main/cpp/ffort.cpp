@@ -4,18 +4,18 @@
 #include <cstdint>
 #include <mutex>
 #include <memory>
-#include <sstream>
 #include <stdexcept>
 #include <vector>
 
 #include <onnxruntime_cxx_api.h>
+#include <onnxruntime/core/providers/nnapi/nnapi_provider_factory.h>
 
 namespace ffort {
 namespace {
 
 struct Model {
-  explicit Model(const std::string& path)
-      : session(environment(), path.c_str(), makeOptions()) {
+  Model(const std::string& path, bool nnapi)
+      : session(environment(), path.c_str(), makeOptions(nnapi)) {
     if (session.GetInputCount() != 1 || session.GetOutputCount() != 1)
       throw std::runtime_error("XSeg ONNX must have one input and one output");
     Ort::AllocatorWithDefaultOptions allocator;
@@ -41,7 +41,7 @@ struct Model {
       throw std::runtime_error("XSeg ONNX input/output must be float tensors");
   }
 
-  static Ort::SessionOptions makeOptions() {
+  static Ort::SessionOptions makeOptions(bool nnapi) {
     Ort::SessionOptions opts;
     // This optional CPU fallback is opened on top of the swapper's resident model set.
     // Even BASIC graph optimization can allocate large temporary vectors for this graph
@@ -53,6 +53,14 @@ struct Model {
     opts.SetExecutionMode(ExecutionMode::ORT_SEQUENTIAL);
     opts.DisableCpuMemArena();
     opts.DisableMemPattern();
+    if (nnapi) {
+      // Ask Android NNAPI to place supported ops on its GPU/NPU drivers. CPU_DISABLED
+      // avoids NNAPI's reference CPU implementation; unsupported graph partitions remain
+      // eligible for ORT's ordinary CPU provider. FP16 relaxation is appropriate for a
+      // probability mask and generally enables more mobile accelerator kernels.
+      Ort::ThrowOnError(OrtSessionOptionsAppendExecutionProvider_Nnapi(
+          opts, NNAPI_FLAG_USE_FP16 | NNAPI_FLAG_CPU_DISABLED));
+    }
     return opts;
   }
 
@@ -68,6 +76,7 @@ struct Model {
 };
 
 thread_local std::string g_error;
+thread_local std::string g_providerNote;
 Ort::MemoryInfo& cpuMemory() {
   static Ort::MemoryInfo info = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator,
                                                             OrtMemTypeDefault);
@@ -78,8 +87,20 @@ Ort::MemoryInfo& cpuMemory() {
 
 Handle open(const std::string& modelPath) {
   g_error.clear();
+  g_providerNote.clear();
+  std::string nnapiError;
   try {
-    return new Model(modelPath);
+    g_providerNote = "NNAPI enabled (FP16; CPU disabled inside NNAPI; ORT CPU fallback allowed)";
+    return new Model(modelPath, true);
+  } catch (const Ort::Exception& e) {
+    nnapiError = e.what();
+  } catch (const std::exception& e) {
+    nnapiError = e.what();
+  }
+
+  try {
+    g_providerNote = "CPU (NNAPI session unavailable: " + nnapiError + ")";
+    return new Model(modelPath, false);
   } catch (const Ort::Exception& e) {
     g_error = e.what();
   } catch (const std::bad_alloc&) {
@@ -134,5 +155,6 @@ bool execute(Handle handle, const float* input, size_t inputCount,
 }
 
 const char* lastError() { return g_error.c_str(); }
+const char* providerNote() { return g_providerNote.c_str(); }
 
 }  // namespace ffort

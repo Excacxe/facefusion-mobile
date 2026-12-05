@@ -742,15 +742,15 @@ bool Pipeline::init(const std::string& libDir, const std::string& skelDir,
     }
     if (!p_->n.xseg) {
       p_->xsegOrtTried = true;
-      xsegLog("opening ONNX Runtime CPU session");
+      xsegLog("opening ONNX Runtime NNAPI session (accelerator requested)");
       p_->n.xsegOrt = ffort::open(xsegModelPath);
       if (!p_->n.xsegOrt && ffort::lastError()[0] != '\0')
-        xsegLog("ONNX Runtime CPU session unavailable: %s", ffort::lastError());
+        xsegLog("ONNX Runtime session unavailable: %s", ffort::lastError());
     }
     if (p_->n.xseg)
       xsegLog("ready: QNN context on tier %s", tier_.c_str());
     else if (p_->n.xsegOrt)
-      xsegLog("ready: ONNX Runtime CPU session (QNN context absent or rejected)");
+      xsegLog("ready: ONNX Runtime session, %s", ffort::providerNote());
     else
       xsegLog("unavailable: using the existing box mask");
 
@@ -2255,7 +2255,7 @@ bool Pipeline::swapAll(ffcv::Image& frame, const std::vector<Face>& faces) {
       // and use its CPU session for this and subsequent frames.
       if (!masked && !p_->n.xsegOrt && !p_->xsegOrtTried) {
         p_->xsegOrtTried = true;
-        xsegLog("opening ONNX Runtime CPU session after QNN inference failure");
+        xsegLog("opening ONNX Runtime NNAPI session after QNN inference failure");
         p_->n.xsegOrt = ffort::open(p_->modelDir + "/xseg_1.onnx");
         if (!p_->n.xsegOrt && ffort::lastError()[0] != '\0')
           xsegLog("ONNX Runtime CPU session unavailable after QNN inference failure: %s",

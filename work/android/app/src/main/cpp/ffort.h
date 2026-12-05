@@ -13,5 +13,7 @@ void release(Handle handle);
 bool execute(Handle handle, const float* input, size_t inputCount,
              float* output, size_t outputCount);
 const char* lastError();
+// The provider selected when open() succeeded, including why NNAPI fell back to CPU.
+const char* providerNote();
 
 }  // namespace ffort
